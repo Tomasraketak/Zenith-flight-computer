@@ -31,7 +31,8 @@ log: `%LOCALAPPDATA%\Zenith\launch.log`.
 > (`git clone https://github.com/Tomasraketak/Zenith-flight-computer.git "%USERPROFILE%\Desktop\Zenith"`)
 > a spusť `powershell -NoProfile -ExecutionPolicy Bypass -File "%USERPROFILE%\Desktop\Zenith\tools\windows\zenith_setup.ps1"`.
 
-> **Stav:** vše se kompiluje (arduino-pico 6.4.0) a logika je otestovaná na PC
+> **Stav:** všechny tři sketche se překládají skutečným Arduino toolchainem
+> (`tools/arduino_build.sh`, v CI při každém pushi) a logika je otestovaná na PC
 > simulací letu, ale **nic z toho ještě neběželo na skutečném hardwaru**. Před letem
 > projdi [předletové testy](#předletové-testy).
 
@@ -81,7 +82,11 @@ log: `%LOCALAPPDATA%\Zenith\launch.log`.
    zbývající čas — rampa si zamyká vlastní T-0 a hlídá, že raketa pořád hlásí GO.
    * **T-10 s** `FORCE_BAT`: napájení z vlastní baterie + kontrola proudu z baterie
      (vypnutý vypínač = ABORT),
-   * **T-5 s** zapnutí pyro lišty (jen s vytaženým RBF — hardwarově),
+   * **T-5 s** zapnutí pyro lišty (jen s vytaženým RBF — hardwarově); **o 0,5 s později**
+     Master změří lištu (`PYRO_SENSE`, ADS1115 AIN3): musí být aspoň na polovině napětí
+     baterie **a** aspoň o 10 % výš než těsně před zapnutím (vypnutou lištu drží R28 přes
+     10 kΩ na ~0,8 × VBAT, aby šla měřit kontinuita), jinak ABORT `ZE_ARM_FAIL` — bez lišty
+     by nevystřelil drogue ani main,
    * **T-1.15 … T-0.85 s** povinné poslední RX okno pro ABORT ze země,
    * **T-300 ms** `COMMIT`: rampa potvrdí a od té chvíle zažehne sama,
    * **T-0** rampa ještě jednou ověří klíč, tlačítko ABORT, baterii a rozbušku a zapálí motor.
@@ -106,8 +111,10 @@ innovation gate s re-anchorem), ale přizpůsobeno nadzvukové raketě bez říz
   VoltinoTrisenseV2) se otočí do ENU a pohání filtr.
 * **Barometr** se fúzuje **jen když se mu dá věřit**: ne během hoření motoru, ne nad
   Mach 0.6 (zpět pod 0.5 — rezerva před pásmem 0.75–1.3, kde je nepoužitelný), ne 2 s po
-  každém pyro výstřelu (přetlak ve sekci). Mach se počítá z rychlosti filtru a teploty
-  (standardní gradient). Během nedůvěry je zmrazený i čítač odmítnutí, takže lživý
+  každém pyro výstřelu (přetlak ve sekci). **Výška z tlaku počítá s teplotou na rampě**
+  (průměr z BMP580 spolu s referenčním tlakem, standardní gradient 6,5 K/km nad ní):
+  s pevnými 15 °C by byla výška o 5 % mimo na každých 15 °C rozdílu — ±150 m v apogeu
+  3 km, ±15 m ve výšce mainu 300 m. Mach se počítá z rychlosti filtru a stejné teploty. Během nedůvěry je zmrazený i čítač odmítnutí, takže lživý
   barometr filtr nikdy „nepřetáhne“; po návratu důvěry se filtr plynule znovu ukotví.
 * **GPS** (u-blox MAX-M10S, UBX NAV-PVT 5 Hz, dynamický model Airborne <4 g):
   ignorována nad 4 g a 2 s potom, gate 5σ, kompenzace zpoždění, re-anchor po sérii
@@ -139,6 +146,8 @@ watchdogu; po resetu v letu pokračuje (stav, vypálené kanály, časy) a znovu
 * **Každých 10 s** raketa na 300 ms poslouchá. Každý paket nese „za kolik ms od svého
   začátku se otevře okno“ → stanice se zamkne na ±2 ms bez GPS času. Stanice pošle jeden
   příkaz (ABORT a COUNTDOWN 2× v okně), raketa ho v příštím paketu potvrdí (`seq`+`rc`).
+  Opakovanou kopii raketa pozná podle `seq` **a** příkazu **a** argumentu; stanice začíná
+  `seq` po zapnutí náhodným číslem, takže ani restart stanice nový příkaz nezahodí.
 * Příkazy: PŘIPRAVIT, ODPOČET, ABORT, SAFE, pad reference, výška mainu, bzučák, kamera,
   restart (jen na zemi), napájení rakety (rampa). Citlivé příkazy mají bezpečnostní token.
 
@@ -146,6 +155,19 @@ watchdogu; po resetu v letu pokračuje (stav, vypálené kanály, časy) a znovu
 
 Arduino IDE / arduino-cli s jádrem **arduino-pico** (Earle Philhower, ≥ 6.4) — Board
 Manager URL `https://github.com/earlephilhower/arduino-pico/releases/download/global/package_rp2040_index.json`.
+
+Na Linuxu / WSL / v cloudu přeloží všechno přesně jako Arduino IDE (včetně prototypů,
+které IDE generuje z `.ino`):
+
+```bash
+tools/setup_arduino.sh     # jednou: arduino-cli, jádro, knihovny do ~/.arduino-zenith
+tools/arduino_build.sh     # všechny sketche, musí skončit "3 of 3 sketches compiled"
+```
+
+CI (`.github/workflows/arduino-build.yml`) dělá totéž při každém pushi. Knihovna
+VoltinoTrisenseV2 je soukromá: aby CI překládalo i Zenith_Position, přidej v repu secret
+`TRISENSE_V2_TOKEN` (fine-grained token, Contents: read-only, jen na VoltinoTrisenseV2);
+bez něj CI přeloží Master a stanici a u Position ukáže varování.
 
 Knihovny: **Voltino_TriSense_V2** (zip z [VoltinoTrisenseV2](https://github.com/Tomasraketak/VoltinoTrisenseV2)),
 **LoRa** (Sandeep Mistry), **Adafruit NeoPixel**, **Adafruit SSD1306** + **Adafruit GFX** (jen pozemní stanice).
@@ -194,7 +216,8 @@ QT_QPA_PLATFORM=offscreen python3 test/gui_smoke.py   # obě GUI v demo režimu
 **~3.1 km / Mach 1.2** (21 g, 2.4 s hoření, rotace 1.5 ot/s) s barometrem, který lže
 v pásmu Mach 0.75–1.3 (±120…300 m), během hoření (−25 m) a při každém výstřelu, a s GPS,
 které nad 4 g na 3 s vypadne. Ověřuje: drogue do +0.2 s od skutečného apogea, main přesně
-ve 300 / 500 m, PYRO3 při selhání drogue i main, časovače při ztrátě navigace, žádné
+ve 300 / 500 m (±10 m, i za −10 °C a +32 °C na rampě — atmosféra simulace má teplotu dne),
+PYRO3 při selhání drogue i main, časovače při ztrátě navigace, žádné
 předčasné vypuštění při chybě barometru ±300 m, žádný falešný start z otřesů na rampě.
 
 ## Předletové testy
@@ -204,11 +227,17 @@ předčasné vypuštění při chybě barometru ±300 m, žádný falešný star
 2. **Kontinuita:** záložka Přehled, PYRO1–3 s rozbuškou / bez — případně uprav `cont_min_mv`.
 3. **Pyro test v DIAG** s testovací žárovkou místo náloží (`FIRE n CONFIRM`), i s RBF
    zasunutým (nesmí vystřelit).
-4. **FORCE_BAT:** na rampě s vypnutým vypínačem baterie musí odpočet skončit `ZE_BATT_SWITCH`.
-5. **Celý odpočet na stole** s rampou a žárovkou místo rozbušky motoru: ABORT tlačítkem
+4. **Měření pyro lišty (`PYRO_SENSE`)** — než zkusíš odpočet naostro: v DIAG s vytaženým
+   RBF a zapojenými rozbuškami (nebo žárovkami) porovnej v diagnostice „Pyro lišta“ s napětím
+   baterie. Vypnutá se 2–3 rozbuškami ~0,8 × VBAT, po `ARM 1` ≈ VBAT. Kontrola v odpočtu
+   počítá s děličem 100k/47k (R69/R70) podle schématu; kdyby byl výrazně jiný, zablokuje
+   každý start (`ZE_ARM_FAIL`).
+   Výsledek každé kontroly je v logu jako `PYRO RAIL … mV`.
+5. **FORCE_BAT:** na rampě s vypnutým vypínačem baterie musí odpočet skončit `ZE_BATT_SWITCH`.
+6. **Celý odpočet na stole** s rampou a žárovkou místo rozbušky motoru: ABORT tlačítkem
    rampy, ABORT ze země v posledním okně, vytažení poga během odpočtu.
-6. **Dosah rádia** s letovými anténami; **GPS** venku (fix, `GPS_CFG` potvrzení).
-7. Časovače `apo_backup_s` / `apo_max_s` / `main_backup_s` nastav podle simulace
+7. **Dosah rádia** s letovými anténami; **GPS** venku (fix, `GPS_CFG` potvrzení).
+8. Časovače `apo_backup_s` / `apo_max_s` / `main_backup_s` nastav podle simulace
    (OpenRocket) konkrétního motoru — výchozí hodnoty jsou pro ~22 s do apogea.
 
 Licence: firmware používá Voltino_TriSense_V2 (MIT). TriSenseINSLIB (AGPL) se nepoužívá.

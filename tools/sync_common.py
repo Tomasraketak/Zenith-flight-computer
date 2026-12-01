@@ -3,9 +3,10 @@
 
 The Arduino builder compiles a sketch from a copy of its own folder, so a
 `#include "../common/x.h"` does not resolve. Every sketch therefore carries
-copies; firmware/common is the original. The Rampa sketch lives in the
-separate RampaCode repository; if it is checked out next to this one
-(../RampaCode) its copy of zenith_link.h is checked too.
+copies; firmware/common is the original. The Rampa sketch (RampaCode) and
+the unified ground station (GroundStation) live in separate repositories;
+if they are checked out next to this one (../RampaCode, ../GroundStation)
+their copies of zenith_link.h are checked too.
 """
 import filecmp
 import os
@@ -20,6 +21,8 @@ SKETCHES = {
     "firmware/Zenith_Position": ["zenith_link.h", "zenith_kf.h", "zenith_nav.h"],
     "firmware/Ground_Station":  ["zenith_link.h"],
     "../RampaCode/Rampa_MCU":   ["zenith_link.h"],
+    "../GroundStation/firmware/common":         ["zenith_link.h"],
+    "../GroundStation/firmware/Ground_Station": ["zenith_link.h"],
 }
 
 

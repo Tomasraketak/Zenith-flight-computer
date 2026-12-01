@@ -71,6 +71,7 @@ static const uint8_t PCA_CAM = 6, PCA_SERVO_PWR = 7, PCA_LORA_RST = 8, PCA_BUZZE
 
 static const float   DIV_RATIO    = 47.0f / 147.0f;   // CONTx / PYRO_SENSE dividers
 static const uint32_t NAV_FRESH_MS = 200;
+static const uint32_t RMP_SAFE_REPEAT_MS = 400;     // SAFE to the rampa: ~8 frames at 20 Hz
 static const uint32_t WDT_MS       = 1000;
 
 // =====================================================================
@@ -105,6 +106,7 @@ static zl_rmp_status_t s_rmp = {};
 static uint32_t s_rmp_ms = 0;
 static zl_rx_t  s_umb_rx;
 static uint8_t  s_rmp_seq = 0;
+static uint32_t s_rmp_safe_until = 0;        // keep sending SAFE to the rampa until then
 
 // pyro outputs
 static bool     s_armed = false;
@@ -117,6 +119,8 @@ static bool     s_cd_active = false;
 static bool     s_force_bat = false;
 static bool     s_commit_sent = false;
 static uint32_t s_bat_check_ms = 0;
+static uint32_t s_arm_check_ms = 0;          // when to verify the pyro rail after arming
+static uint16_t s_rail_off_mv = 0;           // PYRO_RAIL just before arming
 static uint8_t  s_bw_at_start = 0;           // breakwires intact when the countdown started
 static zf_lift_t s_lift = {};
 static uint32_t s_ready_ms = 0;
@@ -131,6 +135,8 @@ static uint32_t s_buzz_until = 0;
 static bool     s_flash_ok = false;
 static uint32_t s_flash_jedec = 0;
 static uint8_t  s_last_ul_seq = 0, s_last_ul_rc = ZL_RC_NONE;
+static uint8_t  s_last_ul_cmd = 0xFF;        // last executed uplink: cmd + arg with its seq
+static int32_t  s_last_ul_arg = 0;
 static uint8_t  s_reset_reason = 0;
 static bool     s_lora_ok = false;           // written by core 1
 static volatile uint32_t s_lora_rx_count = 0, s_lora_tx_count = 0;
@@ -138,6 +144,12 @@ static volatile int16_t  s_lora_rssi = 0;
 
 static Adafruit_NeoPixel s_rgb(1, PIN_RGB, NEO_GRB + NEO_KHZ800);
 static SerialPIO         s_cam(PIN_CAM_TX, NOPIN);
+
+// The Arduino IDE puts a prototype of every .ino function above the FIRST
+// function (usb_line); a struct that a signature uses and that is defined
+// further down must be declared here, or the IDE build fails with
+// "'ParamImage' does not name a type".
+struct ParamImage;
 
 // core 0 <-> core 1
 struct UplinkMsg { zl_uplink_t u; uint32_t rx_ms; int16_t rssi; };
@@ -609,6 +621,27 @@ static void read_discretes(void)
 
 static inline bool hw_ok(void) { return s_ina_ok && s_ads_ok && s_pca_ok; }
 
+/** PYRO_RAIL voltage, mV (ADS1115 AIN3 behind the 100k/47k divider R69/R70). */
+static inline uint16_t rail_mv(void) { return (uint16_t)((float)s_ads_mv[3] / DIV_RATIO); }
+
+/**
+ * Did the pyro rail come up? Checked ARM_CHECK_MS after PYRO_SW_ARM.
+ * R28 (10k from VBAT) biases PYRO_RAIL even with Q3 OFF, so continuity can
+ * be measured in SAFE: with the 2..3 igniters a countdown requires, the OFF
+ * rail sits at 0.79..0.83 x VBAT (147k sense divider || 147k per igniter
+ * path, against 10k). An absolute "half the battery" test alone would
+ * therefore pass a rail that never switched on. Required:
+ *   - rail >= 1/2 VBAT: the sense works and nothing drags the rail down,
+ *   - rail >= 1.1 x the value just before arming: Q3 really switched
+ *     (ON ~ 1.0 x VBAT, i.e. +20..27 %; the ratio does not depend on the
+ *     divider tolerance).
+ */
+static const uint32_t ARM_CHECK_MS = 500;
+static bool rail_up(uint16_t on_mv, uint16_t off_mv, uint16_t vbat_mv)
+{
+    return 2u * (uint32_t)on_mv >= vbat_mv && 10u * (uint32_t)on_mv >= 11u * (uint32_t)off_mv;
+}
+
 /** First failing launch condition, ZE_NONE when everything is GO. */
 static uint8_t gonogo(uint32_t now, bool need_rampa)
 {
@@ -679,7 +712,11 @@ static void go_idle(void)
     s_cd_active = false;
     s_commit_sent = false;
     s_abort_err = ZE_NONE;
+    // The rampa keeps its ABORT latched until SAFE (PING does not clear it on
+    // Zenith). One lost frame used to leave it stuck there and every countdown
+    // refused: the heartbeat repeats SAFE for RMP_SAFE_REPEAT_MS.
     rampa_send(ZR_CMD_SAFE, -1, 0);
+    s_rmp_safe_until = millis() + RMP_SAFE_REPEAT_MS;
     set_state(ZS_IDLE);
 }
 
@@ -724,6 +761,7 @@ static uint8_t do_command(uint8_t cmd, int32_t arg, uint32_t t_ref_ms)
         s_cd_active = true;
         s_commit_sent = false;
         s_bat_check_ms = 0;
+        s_arm_check_ms = 0;
         s_bw_at_start = (uint8_t)((s_bw[0] ? 1 : 0) | (s_bw[1] ? 2 : 0));
         memset(&s_lift, 0, sizeof s_lift);
         cam_record(true);
@@ -774,7 +812,12 @@ static void handle_uplink(const UplinkMsg &m)
 {
     const zl_uplink_t &u = m.u;
     if (u.dest != ZL_UL_DEST_ROCKET) return;
-    if (u.seq == s_last_ul_seq && s_last_ul_rc != ZL_RC_NONE) return;      // redundant copy
+    // The redundant copy of ABORT / COUNTDOWN in the same window repeats seq,
+    // cmd AND arg. Keyed on seq alone, a NEW command that reused the last seq
+    // (ground station restarted, or its 8-bit seq wrapped) was dropped, and
+    // the telemetry still ACKed it with the old command's result.
+    if (s_last_ul_rc != ZL_RC_NONE && u.seq == s_last_ul_seq && u.cmd == s_last_ul_cmd && u.arg == s_last_ul_arg)
+        return;                                                             // redundant copy
     uint8_t rc;
     if (u.cmd >= ZL_UL_COUNT || u.token != zl_ul_token_for(u.cmd)) rc = ZL_RC_REJ_TOKEN;
     else {
@@ -783,6 +826,8 @@ static void handle_uplink(const UplinkMsg &m)
         rc = do_command(u.cmd, u.arg, tx_start);
     }
     s_last_ul_seq = u.seq;
+    s_last_ul_cmd = u.cmd;
+    s_last_ul_arg = u.arg;
     s_last_ul_rc = rc;
     log_event("UPLINK seq %u cmd %u arg %ld -> rc %u (rssi %d)", u.seq, u.cmd, (long)u.arg, rc, m.rssi);
 }
@@ -829,8 +874,19 @@ static void countdown_step(uint32_t now)
             s_bat_check_ms = 0;
             if (s_curr_ma < 40) { do_abort(ZE_BATT_SWITCH); return; }
         }
-        // ---- T-arm: pyro rail -----------------------------------------------------------
-        if (rem <= (int32_t)(P[ZP_CD_ARM_S] * 1000.0f) && !s_armed) pyro_arm(true);
+        // ---- T-arm: pyro rail, verified ARM_CHECK_MS later ----------------------------
+        if (rem <= (int32_t)(P[ZP_CD_ARM_S] * 1000.0f) && !s_armed) {
+            s_rail_off_mv = rail_mv();
+            pyro_arm(true);
+            s_arm_check_ms = now + ARM_CHECK_MS;
+            if (!s_arm_check_ms) s_arm_check_ms = 1;
+        }
+        if (s_arm_check_ms && (int32_t)(now - s_arm_check_ms) >= 0) {
+            s_arm_check_ms = 0;
+            const uint16_t on = rail_mv();
+            log_event("PYRO RAIL %u mV (before arming %u mV, battery %u mV)", on, s_rail_off_mv, s_vbat_mv);
+            if (!rail_up(on, s_rail_off_mv, s_vbat_mv)) { do_abort(ZE_ARM_FAIL); return; }
+        }
         // ---- T-300 ms: commit --------------------------------------------------------------
         if (rem <= (int32_t)ZL_RMP_COMMIT_MS && !s_commit_sent) {
             rampa_send(ZR_CMD_COMMIT, rem, rocket_flags(now));
@@ -1466,6 +1522,7 @@ void loop()
     if (s_state != ZS_COUNTDOWN && !zl_state_in_flight(s_state) && s_state != ZS_LANDED && (int32_t)(now - t_rmp) >= 0) {
         t_rmp = now + ZL_RMP_POLL_MS;
         uint8_t cmd = ZR_CMD_PING;
+        if (s_state == ZS_IDLE && (int32_t)(now - s_rmp_safe_until) < 0) cmd = ZR_CMD_SAFE;
         if (s_state == ZS_READY) cmd = ZR_CMD_PREPARE;
         if (s_state == ZS_ABORT) cmd = ZR_CMD_ABORT;
         rampa_send(cmd, -1, rocket_flags(now));

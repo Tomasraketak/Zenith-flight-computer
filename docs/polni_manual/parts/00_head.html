@@ -1,0 +1,198 @@
+<!doctype html>
+<html lang="cs">
+<head>
+<meta charset="utf-8">
+<title>Zenith – polní manuál</title>
+<style>
+:root{
+  --ink:#0f1b2d; --ink2:#334155; --mut:#64748b; --line:#d6dde8; --paper:#ffffff; --soft:#f4f6fa;
+  --zen:#4f46e5; --zen-s:#ecebfe;          /* Zenith = indigo */
+  --gs:#0d9488;  --gs-s:#e3f5f3;           /* pozemní stanice = tyrkys */
+  --rmp:#ea580c; --rmp-s:#fdeee4;          /* rampa = oranžová */
+  --ok:#0e9f6e; --ok-s:#e3f6ee; --warn:#d97706; --warn-s:#fdf3e1; --bad:#dc2626; --bad-s:#fde8e8;
+  --info:#1d4ed8; --info-s:#e6edfd;
+}
+@page{ size:A4; margin:15mm 14mm 17mm 14mm;
+  @bottom-left{ content:"ZENITH · polní manuál · Zenith fw 1.00 (12/2026) · GS 2.01 · Rampa PCB1"; font:500 7.5pt Inter; color:#94a3b8; }
+  @bottom-right{ content:counter(page) " / " counter(pages); font:600 8pt Inter; color:#475569; } }
+@page :first{ margin:0; @bottom-left{content:none} @bottom-right{content:none} }
+*{ box-sizing:border-box; }
+html{ -webkit-print-color-adjust:exact; print-color-adjust:exact; }
+body{ margin:0; font:400 9.3pt/1.45 Inter, "DejaVu Sans", sans-serif; color:var(--ink); background:var(--paper); }
+h1,h2,h3,h4{ font-family:"Inter Display", Inter, sans-serif; color:var(--ink); margin:0; }
+h2.sec{ break-before:page; font-size:20pt; font-weight:800; letter-spacing:-.01em; margin:0 0 3mm; display:flex; align-items:baseline; gap:4mm; }
+h2.sec .no{ font-size:30pt; font-weight:900; color:var(--c,var(--zen)); line-height:1; }
+h2.sec .tag{ margin-left:auto; font:700 7.5pt Inter; letter-spacing:.08em; text-transform:uppercase; color:#fff; background:var(--c,var(--zen)); padding:1.2mm 2.6mm; border-radius:1.5mm; }
+.lead{ font-size:10.5pt; color:var(--ink2); margin:0 0 4mm; border-left:1.2mm solid var(--c,var(--zen)); padding:1mm 0 1mm 3.5mm; }
+h3{ font-size:12.5pt; font-weight:750; margin:5mm 0 2mm; color:var(--ink); }
+h3 .k{ color:var(--c,var(--zen)); }
+h4{ font-size:10pt; font-weight:700; margin:3.5mm 0 1.2mm; }
+p{ margin:0 0 2.2mm; }
+ul,ol{ margin:0 0 2.5mm; padding-left:5mm; } li{ margin:.6mm 0; }
+code,.mono{ font-family:"JetBrains Mono", "DejaVu Sans Mono", monospace; font-size:8.3pt; background:var(--soft); padding:.2mm 1mm; border-radius:1mm; }
+b,strong{ font-weight:700; }
+.pgmark{ position:absolute; font-size:2pt; line-height:1; color:#fff; }
+/* parts colour */
+.A{ --c:var(--ink); } .ZEN{ --c:var(--zen); --cs:var(--zen-s); } .GS{ --c:var(--gs); --cs:var(--gs-s); } .RMP{ --c:var(--rmp); --cs:var(--rmp-s); }
+.D{ --c:#7c3aed; --cs:#f1eafe; } .R{ --c:#475569; --cs:#eef1f5; }
+/* tables */
+table{ width:100%; border-collapse:collapse; margin:1.5mm 0 3.5mm; font-size:8.5pt; break-inside:auto; }
+th{ text-align:left; font-weight:700; font-size:7.6pt; letter-spacing:.04em; text-transform:uppercase; color:#fff; background:var(--c,var(--ink)); padding:1.6mm 2mm; }
+td{ padding:1.4mm 2mm; border-bottom:.25mm solid var(--line); vertical-align:top; }
+tr:nth-child(even) td{ background:#fafbfd; }
+tr{ break-inside:avoid; }
+td.c, th.c{ text-align:center; }
+/* callouts */
+.box{ border-radius:2mm; padding:2.6mm 3.2mm 2.4mm 3.2mm; margin:2.5mm 0 3.5mm; break-inside:avoid; border:.3mm solid; }
+.box .t{ font:800 8pt Inter; letter-spacing:.07em; text-transform:uppercase; margin-bottom:1mm; display:block; }
+.box p:last-child,.box ul:last-child{ margin-bottom:0; }
+.danger{ background:var(--bad-s); border-color:#f5b5b5; } .danger .t{ color:var(--bad); }
+.warn{ background:var(--warn-s); border-color:#f3d39a; } .warn .t{ color:var(--warn); }
+.info{ background:var(--info-s); border-color:#bccdf8; } .info .t{ color:var(--info); }
+.tip{ background:var(--ok-s); border-color:#a9e2c9; } .tip .t{ color:var(--ok); }
+/* checklists */
+.chk{ list-style:none; padding-left:0; }
+.chk li{ position:relative; padding:1.1mm 0 1.1mm 7mm; border-bottom:.2mm dashed var(--line); break-inside:avoid; }
+.chk li::before{ content:""; position:absolute; left:0; top:1.5mm; width:3.6mm; height:3.6mm; border:.45mm solid var(--c,var(--ink)); border-radius:.8mm; background:#fff; }
+.chk li .who{ float:right; font:700 7pt Inter; color:#fff; background:var(--c,var(--ink)); border-radius:1mm; padding:.3mm 1.5mm; margin-left:2mm; }
+.step{ display:grid; grid-template-columns:8mm 1fr; gap:2.5mm; margin:0 0 2.4mm; break-inside:avoid; }
+.step .n{ width:7mm; height:7mm; border-radius:50%; background:var(--c,var(--ink)); color:#fff; font:800 9pt Inter; display:flex; align-items:center; justify-content:center; }
+.step .b h4{ margin-top:.5mm; }
+/* layout helpers */
+.cols{ display:grid; grid-template-columns:1fr 1fr; gap:5mm; } .cols3{ display:grid; grid-template-columns:1fr 1fr 1fr; gap:4mm; }
+.card{ background:var(--cs,var(--soft)); border-radius:2.2mm; padding:3mm 3.4mm; break-inside:avoid; }
+.card h4{ margin-top:0; color:var(--c); }
+.fig{ margin:2mm 0 4mm; break-inside:avoid; text-align:center; }
+.fig svg{ width:100%; height:auto; }
+.fig.narrow svg{ max-width:86%; }
+.R table td code{ white-space:nowrap; font-size:7.3pt; }
+.R table{ font-size:7.8pt; } .R td{ padding:.9mm 1.5mm; } table.params{ table-layout:fixed; } table.params th:nth-child(1){ width:35%; } table.params th:nth-child(2){ width:24%; }
+table.tight td{ padding:.55mm 1.6mm; } table.tight th{ padding:1.1mm 1.6mm; }
+.fig.w60 svg{ max-width:60%; } .fig.w70 svg{ max-width:70%; } .fig.w80 svg{ max-width:80%; }
+.D td{ padding:1.05mm 1.8mm; } .D table{ font-size:8.1pt; }
+.fig .cap{ font-size:7.8pt; color:var(--mut); margin-top:1mm; text-align:left; }
+.pill{ display:inline-block; font:700 7.3pt Inter; padding:.3mm 1.8mm; border-radius:3mm; color:#fff; background:var(--c,var(--ink)); vertical-align:1px; }
+.dot{ display:inline-block; width:3.2mm; height:3.2mm; border-radius:50%; vertical-align:-.5mm; margin-right:1mm; border:.2mm solid rgba(0,0,0,.25); }
+.kbd{ font:700 7.6pt "JetBrains Mono"; border:.3mm solid #94a3b8; border-bottom-width:.7mm; border-radius:1mm; padding:0 1.2mm; background:#fff; }
+.small{ font-size:8pt; color:var(--ink2); }
+.nobreak{ break-inside:avoid; }
+.pb{ break-before:page; }
+/* cover */
+.cover{ height:297mm; width:210mm; position:relative; overflow:hidden; background:#0b1526; color:#fff; }
+.cover svg.bg{ position:absolute; inset:0; width:100%; height:100%; }
+.cover .in{ position:absolute; left:18mm; right:18mm; top:30mm; }
+.cover .kick{ font:700 9pt Inter; letter-spacing:.3em; text-transform:uppercase; color:#a5b4fc; }
+.cover h1{ color:#fff; font-size:54pt; font-weight:900; letter-spacing:-.02em; line-height:.95; margin:5mm 0 3mm; }
+.cover .sub{ font:500 15pt "Inter Display"; color:#cbd5e1; max-width:150mm; }
+.cover .trio{ position:absolute; left:18mm; right:18mm; bottom:26mm; display:grid; grid-template-columns:1fr 1fr 1fr; gap:5mm; }
+.cover .trio div{ border-top:1.4mm solid; padding-top:2.5mm; font:500 8.5pt Inter; color:#cbd5e1; }
+.cover .trio b{ display:block; font:800 13pt "Inter Display"; color:#fff; margin-bottom:.8mm; }
+.cover .foot{ position:absolute; left:18mm; right:18mm; bottom:10mm; font:500 7.5pt Inter; color:#64748b; display:flex; justify-content:space-between; }
+/* toc */
+.toc h2{ font-size:22pt; font-weight:900; margin:0 0 3mm; }
+.toc .part{ font:800 8pt Inter; letter-spacing:.12em; text-transform:uppercase; color:var(--c); margin:3mm 0 .6mm; padding-bottom:.8mm; border-bottom:.5mm solid var(--c); }
+.toc .row{ display:flex; align-items:baseline; gap:2mm; padding:.55mm 0; font-size:9.4pt; }
+.toc .row .no{ width:8mm; font-weight:800; color:var(--c); }
+.toc .row .fill{ flex:1; border-bottom:.3mm dotted #b6c0cf; transform:translateY(-1mm); }
+.toc .row .pg{ font:700 9pt "JetBrains Mono"; min-width:7mm; text-align:right; }
+.legend{ display:flex; gap:5mm; margin:2mm 0 0; font-size:8pt; color:var(--ink2); }
+.legend span::before{ content:""; display:inline-block; width:3mm; height:3mm; border-radius:.6mm; margin-right:1.2mm; vertical-align:-.4mm; background:var(--c); }
+</style>
+</head>
+<body>
+
+<!-- ============================== COVER ============================== -->
+<section class="cover">
+<svg class="bg" viewBox="0 0 210 297" preserveAspectRatio="xMidYMid slice">
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0b1226"/><stop offset="1" stop-color="#18183d"/></linearGradient>
+    <linearGradient id="flame" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fde68a"/><stop offset=".5" stop-color="#fb923c"/><stop offset="1" stop-color="#ea580c" stop-opacity="0"/></linearGradient>
+  </defs>
+  <rect width="210" height="297" fill="url(#sky)"/>
+  <g stroke="#27306b" stroke-width=".25" opacity=".7">
+    <path d="M0 236 H210 M0 248 H210 M0 260 H210 M0 272 H210"/>
+    <path d="M30 297 L92 228 M70 297 L100 228 M110 297 L108 228 M150 297 L116 228 M190 297 L124 228"/>
+  </g>
+  <!-- altitude scale -->
+  <g font-family="Inter" font-size="2.6" fill="#6b74b8"><path d="M186 228 V110" stroke="#3b4382" stroke-width=".3"/>
+    <text x="188" y="229">0</text><text x="188" y="217">300 m</text><text x="188" y="111">≈ 3 km</text>
+    <path d="M184 216 H188" stroke="#6b74b8" stroke-width=".3"/><path d="M184 110 H188" stroke="#6b74b8" stroke-width=".3"/></g>
+  <!-- trajectory: boost, coast, apogee, drogue descent, main, landing -->
+  <path d="M62 228 C 63 190, 70 150, 96 118 C 104 109, 114 108, 120 116 C 128 140, 136 180, 142 210 C 144 218, 146 224, 148 228" fill="none" stroke="#818cf8" stroke-width=".7" stroke-dasharray="2 1.6" opacity=".95"/>
+  <!-- Mach band on the boost -->
+  <path d="M64.9 193.5 Q 67.5 176 73.1 159.6" fill="none" stroke="#f59e0b" stroke-width="2.2" opacity=".5"/>
+  <text x="30" y="172" font-family="Inter" font-size="3.1" fill="#fcd34d" font-weight="700">MACH 1,2</text>
+  <text x="30" y="176.5" font-family="Inter" font-size="2.5" fill="#fbbf24">barometr nevěří</text>
+  <circle cx="108" cy="111" r="1.6" fill="#a5b4fc"/><text x="112" y="106" font-family="Inter" font-size="3.2" fill="#c7d2fe">APOGEUM · DROGUE</text>
+  <!-- drogue -->
+  <g transform="translate(127 128)"><path d="M-6 0 Q0 -7 6 0 Z" fill="#a5b4fc" opacity=".9"/><path d="M-6 0 L0 9 M6 0 L0 9 M0 0 L0 9" stroke="#c7d2fe" stroke-width=".3"/><rect x="-.8" y="9" width="1.6" height="6" fill="#e2e8f0"/></g>
+  <circle cx="143.4" cy="216" r="1.6" fill="#34d399"/><text x="139" y="217" text-anchor="end" font-family="Inter" font-size="3.2" fill="#6ee7b7">MAIN 300 m</text>
+  <!-- main chute -->
+  <g transform="translate(160 196)"><path d="M-8 0 Q0 -10 8 0 Z" fill="#34d399" opacity=".85"/><path d="M-8 0 L0 11 M8 0 L0 11 M-3 -1 L0 11 M3 -1 L0 11" stroke="#a7f3d0" stroke-width=".3"/><rect x="-.8" y="11" width="1.6" height="5" fill="#e2e8f0"/></g>
+  <circle cx="148" cy="228" r="1.6" fill="#34d399"/><text x="152" y="228" font-family="Inter" font-size="3.2" fill="#6ee7b7">PŘISTÁNÍ</text>
+  <!-- rocket boosting -->
+  <g transform="translate(69 170) rotate(16)">
+    <path d="M-2.6 -14 L0 -20 L2.6 -14 L2.6 8 L-2.6 8 Z" fill="#e2e8f0"/>
+    <path d="M-2.6 4 L-5.6 10 L-2.6 8 Z M2.6 4 L5.6 10 L2.6 8 Z" fill="#818cf8"/>
+    <path d="M-1.8 8 L1.8 8 L0 22 Z" fill="url(#flame)"/>
+  </g>
+  <!-- pad -->
+  <g transform="translate(62 228)"><rect x="-7" y="0" width="14" height="2.2" fill="#ea580c"/><rect x="-.6" y="-24" width="1.2" height="24" fill="#475569"/></g>
+  <text x="54" y="238" font-family="Inter" font-size="3.2" font-weight="700" fill="#fdba74">RAMPA</text>
+</svg>
+<div class="in">
+  <div class="kick">Polní manuál · příprava, start, diagnostika</div>
+  <h1>ZENITH</h1>
+  <div class="sub">Letový počítač rakety Sapphire (Zenith v2.4) s pozemní stanicí a startovací rampou – nadzvukový let, drogue v apogeu, hlavní padák v nastavené výšce</div>
+</div>
+<div class="trio">
+  <div style="border-color:#818cf8"><b>Zenith</b>letový počítač · Master (Pico 2) + Position (XIAO RP2350) · fw 1.00</div>
+  <div style="border-color:#14b8a6"><b>Pozemní stanice</b>LoRa 433 MHz · OLED · GUI · režim ZENITH · fw 2.01</div>
+  <div style="border-color:#f97316"><b>Rampa</b>Rampa PCB1 · napájí raketu po pogu · zážeh v T-0</div>
+</div>
+<div class="foot"><span>Verze dokumentu 1.0 · prosinec 2026 · vytvořeno z kódu repozitářů Zenith-flight-computer, GroundStation, RampaCode</span><span>Vytiskni barevně · A4</span></div>
+</section>
+
+<!-- ============================== TOC ============================== -->
+<section class="toc" style="break-before:page">
+<h2>Obsah</h2>
+<div class="legend"><span class="A">Celý systém</span><span class="ZEN">Zenith (raketa)</span><span class="GS">Pozemní stanice</span><span class="RMP">Rampa</span><span class="D">Diagnostika</span><span class="R">Reference</span></div>
+
+<div class="A"><div class="part">A · Začni tady</div>
+<div class="row"><span class="no">1</span>Systém na jedné stránce<span class="fill"></span><span class="pg" data-s="S01">00</span></div>
+<div class="row"><span class="no">2</span>Let od startu po přistání<span class="fill"></span><span class="pg" data-s="S02">00</span></div>
+<div class="row"><span class="no">3</span>Bezpečnost – pravidla, která se neporušují<span class="fill"></span><span class="pg" data-s="S03">00</span></div></div>
+
+<div class="A"><div class="part">B · V poli – postupy</div>
+<div class="row"><span class="no">4</span>Co s sebou<span class="fill"></span><span class="pg" data-s="S04">00</span></div>
+<div class="row"><span class="no">5</span>Stanoviště a příprava rampy<span class="fill"></span><span class="pg" data-s="S05">00</span></div>
+<div class="row"><span class="no">6</span>Příprava rakety Zenith<span class="fill"></span><span class="pg" data-s="S06">00</span></div>
+<div class="row"><span class="no">7</span>Pozemní stanice a GUI<span class="fill"></span><span class="pg" data-s="S07">00</span></div>
+<div class="row"><span class="no">8</span>GO / NO-GO, odpočet a start<span class="fill"></span><span class="pg" data-s="S08">00</span></div>
+<div class="row"><span class="no">9</span>Po startu: přistání, dohledání, selhání<span class="fill"></span><span class="pg" data-s="S09">00</span></div></div>
+
+<div class="A"><div class="part">C · Co svítí a pípá</div>
+<div class="row"><span class="no">10</span>Zenith – LED a bzučák<span class="fill"></span><span class="pg" data-s="S10">00</span></div>
+<div class="row"><span class="no">11</span>Rampa – RGB, světlo, bzučák · Pozemní stanice – OLED a tlačítka<span class="fill"></span><span class="pg" data-s="S11">00</span></div></div>
+
+<div class="A"><div class="part">D · Jak to funguje</div>
+<div class="row"><span class="no">12</span>Navigace: poloha, výška, Mach<span class="fill"></span><span class="pg" data-s="S12">00</span></div>
+<div class="row"><span class="no">13</span>Padáky a pyro<span class="fill"></span><span class="pg" data-s="S13">00</span></div>
+<div class="row"><span class="no">14</span>Odpočet, detekce startu a napájení<span class="fill"></span><span class="pg" data-s="S14">00</span></div>
+<div class="row"><span class="no">15</span>Komunikace: UART, pogo, LoRa TDMA<span class="fill"></span><span class="pg" data-s="S15">00</span></div></div>
+
+<div class="A"><div class="part">E · Diagnostika</div>
+<div class="row"><span class="no">16</span>Hledání závady podle příznaku<span class="fill"></span><span class="pg" data-s="S16">00</span></div>
+<div class="row"><span class="no">17</span>Dekódování kódů a příznaků<span class="fill"></span><span class="pg" data-s="S17">00</span></div>
+<div class="row"><span class="no">18</span>Diagnostické nástroje (USB, GUI, letový záznam)<span class="fill"></span><span class="pg" data-s="S18">00</span></div></div>
+
+<div class="A"><div class="part">F · Reference</div>
+<div class="row"><span class="no">19</span>Parametry a důležitá čísla<span class="fill"></span><span class="pg" data-s="S19">00</span></div>
+<div class="row"><span class="no">20</span>Zapojení (pinout) v kostce<span class="fill"></span><span class="pg" data-s="S20">00</span></div>
+<div class="row"><span class="no">21</span>Změny po auditu a známá omezení<span class="fill"></span><span class="pg" data-s="S21">00</span></div></div>
+
+<div class="box info" style="margin-top:6mm"><span class="t">Jak číst tento manuál</span>
+<p>Barevný proužek u nadpisu říká, ke které části systému kapitola patří. Postupy v části B jsou psané jako <b>zaškrtávací seznamy</b> – vytiskni je a odškrtávej. Když něco nefunguje, začni kapitolou <b>16</b> (příznak → příčina → co udělat) a kódy dekóduj v kapitole <b>17</b>. Hodnoty v textu odpovídají výchozím parametrům firmwaru; aktuální hodnoty své rakety vidíš v diagnostické konzoli (záložka <i>Parametry a časování</i>).</p></div>
+<div class="box warn"><span class="t">Stav systému</span>
+<p>Firmware se překládá a logika je ověřená simulací letu na PC, ale <b>nic z toho ještě neletělo ani neběželo na skutečném hardwaru</b>. Před prvním ostrým startem projdi předletové zkoušky v kapitole 21.</p></div>
+</section>

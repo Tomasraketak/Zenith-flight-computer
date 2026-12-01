@@ -1,0 +1,167 @@
+<!-- ============================== 16 TROUBLESHOOTING ============================== -->
+<section class="D">
+<h2 class="sec"><span class="no">16</span>Hledání závady podle příznaku<span class="tag">diagnostika</span></h2>
+<span class="pgmark">@@S16@@</span>
+<p class="lead">Najdi řádek s tím, co vidíš. Kód „E“ dekóduj v kap. 17.1, odpověď na příkaz („rc“) v 17.2.</p>
+<table class="D tight" style="font-size:7.5pt">
+<tr><th>Příznak</th><th>Pravděpodobná příčina</th><th>Co udělat</th></tr>
+<tr><td>Stanice: <code>NO LINK</code></td><td>stanice v režimu ARIADNA; raketa vypnutá; anténa; LoRa rakety nenaběhla</td><td>GUI nahoře ZENITH (nebo BL 3 s); diagnostika rakety: <code>lora_ok</code> v <code>$S</code> = 1?</td></tr>
+<tr><td>Stanice ukazuje jen <code>RAMPA …</code></td><td>raketa na pogu nemluví (vypnutá, pogo nedoléhá) – rampa proto vysílá sama</td><td>kontakt poga, napájení rakety (OLED rampy <code>umb … mA</code>)</td></tr>
+<tr><td>Master modrá i po 10 s, nebo nic nesvítí</td><td>Master neběží (napájení, firmware)</td><td>USB diagnostika: odpovídá <code>HELLO</code>? Zkontrolovat napájení 5V_SYS</td></tr>
+<tr><td>E1 Position nekomunikuje</td><td>Position bez napájení (jen USB!), spoj UART, Position zamrzla</td><td>zapnout baterii / rampu; LED Position svítí? <code>POSREBOOT</code></td></tr>
+<tr><td>E2 navigace neplatná</td><td>Position ještě kalibruje (modrá), nebo senzor selhal (červená)</td><td>nechat stát; <code>GYROCAL</code> v klidu; červená = neletět</td></tr>
+<tr><td>E3 / E4 rampa v IDLE na stole</td><td>bez rampy je raketa vždy NO-GO „rampa nekomunikuje“ – normální</td><td>na stole ignorovat; na rampě viz řádky níže</td></tr>
+<tr><td>E5 nízká baterie</td><td>baterie &lt; <code>vbat_min_v</code> 7,2 V, nebo vypnutý vypínač (měří se za vypínačem)</td><td>vyměnit / nabít; zapnout vypínač</td></tr>
+<tr><td>E6 / E7 / E8 bez kontinuity</td><td>nálož nezapojená, přerušený drát, prahová hodnota</td><td>multimetr; svorky J7/J12/J13; <code>cont_min_mv</code> (ADS v diagnostice: s náloží ~0,3 × VBAT na pinu)</td></tr>
+<tr><td>E9 RBF zasunut</td><td>RBF uvnitř – před startem správně</td><td>vytáhnout jako poslední úkon</td></tr>
+<tr><td>E11 I²C periférie</td><td>INA226 / ADS1115 / PCA9685 bez napájení (jen USB) nebo vadná sběrnice</td><td>zapnout baterii nebo rampu; když trvá → deska</td></tr>
+<tr><td>E12 přepnutí na baterii selhalo</td><td>vypínač baterie vypnutý, baterie odpojená</td><td>zapnout baterii, SAFE, znovu PŘÍPRAVA</td></tr>
+<tr><td>E13 pyro lišta se nezapnula</td><td>RBF mikrospínač, Q3 / Q4, GP19, nebo jiný dělič PYRO_SENSE než 100k/47k</td><td>log <code>PYRO RAIL … mV</code>; v DIAG s RBF venku <code>ARM 1</code> a porovnat lištu s baterií (kap. 21)</td></tr>
+<tr><td>E14 rampa nepotvrdila COMMIT</td><td>rampa ve chvíli COMMIT neodpověděla (pogo, rušení UART)</td><td>kontakt poga; USB rampy: <code>COMMITTED</code> v logu?</td></tr>
+<tr><td>E15 HANGFIRE</td><td>motor nezažehl – rozbuška, kanál <code>rampa_ch</code>, baterie rampy</td><td>čekat 5 min, kap. 9</td></tr>
+<tr><td>E17 přerušeno rampou</td><td>tlačítko SW1, klíč, raketa přestala hlásit GO, rampa ztratila zprávy &gt; 1,5 s, skok T-0</td><td>maska chyb rampy (GUI / OLED strana 2 / USB rampy), kap. 17.5</td></tr>
+<tr><td>E18 raketa nakloněná</td><td>náklon &gt; <code>max_tilt_deg</code>, nebo špatná osa špičky</td><td>srovnat rampu; diagnostika „osa špičky“; <code>nose_axis</code></td></tr>
+<tr><td>ODPOČET odmítnut: rc 3</td><td>raketa není v READY (chybí PŘÍPRAVA, nebo je v ABORT), nebo <code>ext_ign = 1</code></td><td>SAFE → PŘÍPRAVA → ODPOČET</td></tr>
+<tr><td>ODPOČET odmítnut: rc 4 / rc 7</td><td>rampa offline / ne READY · raketa NO-GO</td><td>kód E v telemetrii, stav rampy</td></tr>
+<tr><td>Příkaz NEPOTVRZENO (3 okna)</td><td>raketa ho neslyší: dosah, anténa, raketa v BOOT, stanice nezamčená na okna</td><td>RX okno se v GUI odpočítává? přiblížit stanici; zopakovat</td></tr>
+<tr><td>Rampa nejde do READY</td><td>klíč, kontinuita kanálu <code>rampa_ch</code>, baterie &lt; 6,6 V, SW1, raketa NO-GO</td><td>tabulka kap. 5; maska chyb</td></tr>
+<tr><td>Rampa fialová (ABORT) i po SAFE</td><td>SAFE nedošel (raketa mlčí / rampa bez rakety neslyší)</td><td>SAFE znovu; USB rampy <code>SAFE</code>; vypnout a zapnout</td></tr>
+<tr><td>Raketa po chvíli na rampě zhasne</td><td>rampa vypnula 5 V do poga (&gt; 2,5 A) – USB rampy <code>UMB_5V overcurrent</code></td><td>zkrat v kabelu / raketě; „Rampa: napájení rakety ZAP“</td></tr>
+<tr><td>Position oranžová (bez GPS)</td><td>anténa (U.FL), výhled na oblohu, studený start GPS (minuty)</td><td>počkat; <code>GPSRECFG</code>; diagnostika: <code>GPS_CFG</code> potvrzeno?</td></tr>
+<tr><td>Výška na rampě „ujíždí“ o metry</td><td>změna tlaku počasím od PŘÍPRAVY</td><td>PŘÍPRAVA / pad ref těsně před startem</td></tr>
+<tr><td>Kamera nenahrává</td><td><code>cam_mode 0</code>, kabel J5, kamera nepřijala příkaz</td><td>„Kamera nahrávat“ ze stanice; zkontrolovat záznam na SD</td></tr>
+</table>
+</section>
+
+<!-- ============================== 17 CODES ============================== -->
+<section class="D">
+<h2 class="sec"><span class="no">17</span>Dekódování kódů a příznaků<span class="tag">diagnostika</span></h2>
+<span class="pgmark">@@S17@@</span>
+<div class="cols">
+<div>
+<h4>17.1 Kód NO-GO / důvod přerušení (<code>err</code>, „E“ na OLED)</h4>
+<table class="D tight" style="font-size:7.6pt">
+<tr><th>E</th><th>význam</th></tr>
+<tr><td>0</td><td>OK – GO</td></tr>
+<tr><td>1</td><td>nekomunikuje Position MCU (navigace starší než 200 ms)</td></tr>
+<tr><td>2</td><td>navigace neplatná</td></tr>
+<tr><td>3</td><td>rampa nekomunikuje (pogo)</td></tr>
+<tr><td>4</td><td>rampa není připravena / nepřešla do odpočtu</td></tr>
+<tr><td>5</td><td>nízké napětí baterie</td></tr>
+<tr><td>6</td><td>PYRO1 (drogue) bez kontinuity</td></tr>
+<tr><td>7</td><td>PYRO2 (main) bez kontinuity</td></tr>
+<tr><td>8</td><td>PYRO3 (záloha) bez kontinuity – jen s <code>req_cont3</code></td></tr>
+<tr><td>9</td><td>RBF zasunut (SAFE)</td></tr>
+<tr><td>10</td><td>chybí flash (rezervováno)</td></tr>
+<tr><td>11</td><td>I²C periferie (INA226 / ADS1115 / PCA9685)</td></tr>
+<tr><td>12</td><td>přepnutí na baterii selhalo (FORCE_BAT)</td></tr>
+<tr><td>13</td><td>pyro lišta se nezapnula</td></tr>
+<tr><td>14</td><td>rampa nepotvrdila COMMIT</td></tr>
+<tr><td>15</td><td>HANGFIRE – motor nezažehl</td></tr>
+<tr><td>16</td><td>přerušeno ze země (ABORT / SAFE)</td></tr>
+<tr><td>17</td><td>přerušeno rampou</td></tr>
+<tr><td>18</td><td>raketa příliš nakloněná</td></tr>
+</table>
+<h4>17.2 Odpověď na příkaz (<code>rc</code>)</h4>
+<table class="D tight" style="font-size:7.6pt">
+<tr><th>rc</th><th>význam</th></tr>
+<tr><td>0</td><td>– (zatím nic)</td></tr>
+<tr><td>1</td><td>OK</td></tr>
+<tr><td>2</td><td>odmítnuto: raketa letí</td></tr>
+<tr><td>3</td><td>odmítnuto: špatný stav</td></tr>
+<tr><td>4</td><td>odmítnuto: rampa offline / ne READY</td></tr>
+<tr><td>5</td><td>odmítnuto: špatný token nebo argument</td></tr>
+<tr><td>6</td><td>ABORT proveden</td></tr>
+<tr><td>7</td><td>odmítnuto: raketa NO-GO (důvod v E)</td></tr>
+</table>
+<h4>17.3 Čísla příkazů (OLED <code>UL</code>…)</h4>
+<p class="small">0 NOP · 1 PŘÍPRAVA · 2 ODPOČET · 3 ABORT · 4 SAFE · 5 PADREF · 6 MAINALT · 7 LOCATE · 8 CAMERA · 9 REBOOT · 10 ROCKETPWR (rampě)</p>
+</div>
+<div>
+<h4>17.4 Stavy rakety · stavy rampy</h4>
+<table class="D tight" style="font-size:7.6pt">
+<tr><th>#</th><th>raketa</th><th>#</th><th>rampa</th></tr>
+<tr><td>0</td><td>BOOT</td><td>0</td><td>OFFLINE (raketa ji neslyší)</td></tr>
+<tr><td>1</td><td>IDLE</td><td>1</td><td>IDLE</td></tr>
+<tr><td>2</td><td>READY</td><td>2</td><td>READY</td></tr>
+<tr><td>3</td><td>COUNTDOWN</td><td>3</td><td>COUNTDOWN</td></tr>
+<tr><td>4</td><td>BOOST</td><td>4</td><td>COMMITTED</td></tr>
+<tr><td>5</td><td>COAST</td><td>5</td><td>FIRED</td></tr>
+<tr><td>6</td><td>DROGUE</td><td>6</td><td>ABORT</td></tr>
+<tr><td>7</td><td>MAIN</td><td>7</td><td>FAULT</td></tr>
+<tr><td>8</td><td>LANDED</td><td></td><td></td></tr>
+<tr><td>9</td><td>ABORT</td><td></td><td></td></tr>
+<tr><td>10</td><td>DIAG</td><td></td><td></td></tr>
+</table>
+<h4>17.5 Rampa – chyby (<code>faults</code>) a příznaky (<code>flags</code>)</h4>
+<table class="D tight" style="font-size:7.6pt">
+<tr><th>hex</th><th>chyba</th><th>hex</th><th>příznak</th></tr>
+<tr><td>0x01</td><td>LOW_VBAT &lt; 6,6 V</td><td>0x01</td><td>klíč sepnutý</td></tr>
+<tr><td>0x02</td><td>NO_KEY</td><td>0x02</td><td>kontinuita kanál 1</td></tr>
+<tr><td>0x04</td><td>NO_CONT (zvolený kanál)</td><td>0x04</td><td>kontinuita kanál 2</td></tr>
+<tr><td>0x08</td><td>TIMEOUT (raketa mlčí)</td><td>0x08</td><td>kontinuita kanál 3</td></tr>
+<tr><td>0x10</td><td>ROCKET (raketa NO-GO)</td><td>0x10</td><td>PYRO_ARM zapnuto</td></tr>
+<tr><td>0x20</td><td>HW (I²C rampy)</td><td>0x20</td><td>LoRa rampy vypnutá</td></tr>
+<tr><td>0x40</td><td>BTN_ABORT (SW1)</td><td>0x40</td><td>5 V do poga zapnuto</td></tr>
+<tr><td>0x80</td><td>CLOCK (čas / COMMIT)</td><td>0x80</td><td>READY</td></tr>
+</table>
+<h4>17.6 Telemetrie – <code>flags</code>, <code>health</code>, <code>pyro</code></h4>
+<table class="D tight" style="font-size:7.4pt">
+<tr><th>bit</th><th>flags</th><th>health</th><th>pyro</th></tr>
+<tr><td>0</td><td>lišta ZAP</td><td>Position spoj</td><td>kontinuita 1</td></tr>
+<tr><td>1</td><td>RBF venku</td><td>navigace platná</td><td>kontinuita 2</td></tr>
+<tr><td>2</td><td>breakwire 1 celý</td><td>barometr věří</td><td>kontinuita 3</td></tr>
+<tr><td>3</td><td>breakwire 2 celý</td><td>GPS fix</td><td>vypáleno 1</td></tr>
+<tr><td>4</td><td>5 V z poga</td><td>flash OK</td><td>vypáleno 2</td></tr>
+<tr><td>5</td><td>na baterii (FORCE_BAT)</td><td>I²C OK</td><td>vypáleno 3</td></tr>
+<tr><td>6</td><td>zápis logu</td><td>kamera zap</td><td>lišta zap</td></tr>
+<tr><td>7</td><td>GO</td><td>bzučák (LOCATE)</td><td>–</td></tr>
+</table>
+<h4>17.7 Důvody výstřelu (<code>$F</code>, log)</h4>
+<p class="small">1 <code>APO_KF</code> · 2 <code>APO_BARO</code> · 3 <code>APO_VZ</code> · 4 <code>APO_TIMER_NAVLOST</code> · 5 <code>APO_TIMER_MAX</code> · 6 <code>MAIN_ALT</code> · 7 <code>MAIN_TIMER</code> · 8 <code>MAIN_LOW_APOGEE</code> · 9 <code>P3_DROGUE_FAIL</code> · 10 <code>P3_MAIN_FAIL</code> · 11 <code>P3_BLIND</code>. Na zdravém letu má být drogue 1–3 a main 6 (8 při nízkém apogeu).</p>
+</div>
+</div>
+</section>
+
+<!-- ============================== 18 TOOLS ============================== -->
+<section class="D">
+<h2 class="sec"><span class="no">18</span>Diagnostické nástroje<span class="tag">diagnostika</span></h2>
+<span class="pgmark">@@S18@@</span>
+<div class="cols">
+<div>
+<h4>Raketa: Master USB (115 200 Bd, text)</h4>
+<p class="small">Zástupce „Zenith diagnostika“, nebo jakýkoli Serial Monitor. Master posílá jen s otevřeným portem a kvůli USB nikdy neblokuje.</p>
+<table class="ZEN" style="font-size:7.6pt">
+<tr><th>Příkaz</th><th>Kdy / co</th></tr>
+<tr><td><code>HELLO</code></td><td>identifikace, verze, počet parametrů</td></tr>
+<tr><td><code>PARAM LIST | SET n v | SAVE | DEFAULTS</code></td><td>ne v odpočtu / letu; SAVE do flash</td></tr>
+<tr><td><code>PREPARE</code>, <code>COUNTDOWN s</code>, <code>ABORT</code>, <code>SAFE</code>, <code>PADREF</code>, <code>LOCATE 0/1</code>, <code>CAM 0/1</code>, <code>REBOOT</code></td><td>stejná logika jako příkazy ze stanice</td></tr>
+<tr><td><code>GYROCAL</code>, <code>GPSRECFG</code>, <code>POSREBOOT</code></td><td>Position MCU (na zemi)</td></tr>
+<tr><td><code>DIAG 1/0</code></td><td>testovací režim (z IDLE / ABORT)</td></tr>
+<tr><td><code>ARM 0/1</code>, <code>FIRE n CONFIRM</code>, <code>FORCEBAT 0/1</code>, <code>SERVOPWR 0/1</code></td><td>jen v DIAG; FIRE jen s RBF venku</td></tr>
+<tr><td><code>RAW 0/1</code>, <code>BUZZ ms</code>, <code>RAMPA PING</code>, <code>FLIGHT</code></td><td>surová IMU, bzučák, test poga, souhrn letu</td></tr>
+<tr><td><code>LOG INFO | DUMP | ERASE CONFIRM</code></td><td>letový záznam (dump / erase jen na zemi)</td></tr>
+</table>
+<p class="small">Výstup: <code>$S</code> stav 10 Hz (state, err, flags, health, baterie, proud, pyro, ADS 4 kanály v mV na pinu, rampa, T-, breakwire, pogo, RBF, LoRa, flash, main, log) · <code>$N</code> navigace 20 Hz · <code>$P</code> senzory a GPS 5 Hz · <code>$F</code> let 1 Hz · <code>$EV</code> události · <code>#RC příkaz rc</code>.</p>
+</div>
+<div>
+<h4>Stanice: USB protokol</h4>
+<p class="small"><code>$T</code> telemetrie rakety, <code>$B</code> maják rampy, <code>$U seq,CMD,dest,STAV,rc,pokus</code> (QUEUED / SENT / SENT2 / ACK / FAILED / CANCELLED), <code>$G</code> stav stanice 1 Hz. Příkazy <code>CMD &lt;NAME&gt; [arg] [RAMPA]</code>, <code>CANCEL</code>, <code>TEST 0|1</code> (simulovaná telemetrie), <code>MODE ZENITH</code>, <code>HELLO</code>.</p>
+<h4>Rampa: USB diagnostika</h4>
+<p class="small">Zástupce „Rampa diagnostika“ (<code>gui/rampa_diag.py</code>, i simulace bez hardwaru) nebo konzole 115 200: <code>HELLO STATUS STREAM DIAG ARM FIRE ROCKETPWR LOCATE BUZZ LED RGB LORA I2C ABORT SAFE</code>. DIAG (ruční zážeh rozbušky) jen bez rakety na pogu, s klíčem a baterií ≥ 6,6 V.</p>
+<h3>Letový záznam</h3>
+<p class="small">Flash W25Q128: záznamy po 64 B, data každých 10 ms v letu, 50 ms v odpočtu a po přistání, 1 s jinak; kapacita ~262 000 záznamů (~43 min letu). Události (<code>$EV</code>) jdou do logu i na USB. Stažení: diagnostika → Letový záznam (CSV, události, grafy), nebo <code>LOG DUMP</code>.</p>
+</div>
+</div>
+<table class="ZEN" style="font-size:8pt">
+<tr><th>Po letu zkontroluj v záznamu</th><th>Proč</th></tr>
+<tr><td><code>COUNTDOWN T-…</code>, <code>FORCE_BAT on</code>, <code>PYRO RAIL … mV</code>, <code>COMMIT sent T-…</code></td><td>odpočet proběhl celý; napětí lišty před a po zapnutí (rezerva kontroly)</td></tr>
+<tr><td><code>LIFTOFF (T0 / EARLY / EXT) bw … umb … acc …</code></td><td>co start detekovalo; EARLY = zážeh před T-0</td></tr>
+<tr><td><code>BURNOUT</code>, <code>PYRO1 DROGUE (APO_…) alt vz mach</code></td><td>apogeum: kterým hlasem, v jaké rychlosti a Machu</td></tr>
+<tr><td><code>PYRO2 MAIN (MAIN_…) alt vz</code></td><td>výška mainu proti <code>main_alt_m</code></td></tr>
+<tr><td><code>PYRO3 BACKUP (P3_…)</code></td><td>selhal padák? který?</td></tr>
+<tr><td><code>LANDED max alt, max vz, max Mach, max g</code></td><td>výkon motoru → časovače a drift pro příště</td></tr>
+<tr><td><code>UPLINK seq cmd arg -&gt; rc (rssi)</code></td><td>co raketa ze země slyšela a s jakým signálem</td></tr>
+<tr><td><code>ABORT reason n</code>, <code>RESUMED IN FLIGHT</code>, <code>BOOT … reset 1</code></td><td>přerušení, restart watchdogem</td></tr>
+</table>
+</section>

@@ -6,6 +6,9 @@ barometru v transsonické oblasti, vypuštění padáků (drogue v apogeu, main 
 výšce, záložní nálož při selhání), synchronizovaný start s rampou přes pogo konektor,
 LoRa telemetrie s příkazy ze země a dvě GUI.
 
+> 📘 **Polní manuál** (Zenith + pozemní stanice + rampa, PDF, 23 stran): [docs/polni_manual](docs/polni_manual/Zenith_polni_manual.pdf) –
+> postupy v poli, signalizace, hledání závad, kódy, parametry a zapojení.
+
 ## Rychlý start (Windows)
 
 Do **cmd** vlož tento jeden řádek a stiskni Enter:

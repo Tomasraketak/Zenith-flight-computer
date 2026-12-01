@@ -174,11 +174,26 @@ static inline void zn_axis_vec(uint8_t code, float v[3])
     v[i] = ((code - 1) % 2) ? -1.0f : 1.0f;
 }
 
-/** Standard atmosphere altitude difference from pressure ratio, m. */
-static inline float zn_baro_alt(float p, float p0)
+/** Pad air temperature in K, ISA 15 C when the reading is not plausible (-40..+60 C). */
+static inline float zn_pad_temp_k(float t_k)
+{
+    return (t_k > 233.15f && t_k < 333.15f) ? t_k : 288.15f;
+}
+
+/**
+ * Altitude above the pad from the pressure ratio, m:
+ *     h = (T_pad / L) * (1 - (p / p0)^(R L / g M)),   L = 6.5 K/km.
+ * The ratio cancels a constant pressure offset of the sensor; the
+ * TEMPERATURE does NOT cancel: the height per hPa scales with the absolute
+ * temperature of the air column, 5 % per 15 K. The ISA constant 44330 m
+ * (= 288.15 K / L) used for every day put a 3 km apogee +-150 m and the
+ * 300 m main +-15 m off per 15 C away from 15 C. t0_k is the BMP580
+ * temperature averaged on the pad together with p0.
+ */
+static inline float zn_baro_alt(float p, float p0, float t0_k)
 {
     if (!(p > 100.0f) || !(p0 > 100.0f)) return 0.0f;
-    return 44330.77f * (1.0f - powf(p / p0, 0.190263f));
+    return zn_pad_temp_k(t0_k) / 0.0065f * (1.0f - powf(p / p0, 0.190263f));
 }
 
 // =====================================================================
@@ -295,14 +310,18 @@ static inline void zn_level(zn_t *n)
     n->att_ok = 1;
 }
 
+/** Pad pressure and temperature (the barometric zero and scale) from the running averages. */
+static inline void zn_take_pad_avg(zn_t *n)
+{
+    n->p0 = n->p_acc_sum / (float)n->p_acc_n;
+    n->t0_k = zn_pad_temp_k(n->t_acc_sum / (float)n->p_acc_n + 273.15f);
+    n->pad_ref = 1;
+}
+
 /** Capture pad reference (pressure, temperature, GPS origin) from what was averaged. */
 static inline void zn_padref(zn_t *n)
 {
-    if (n->p_acc_n >= 10) {
-        n->p0 = n->p_acc_sum / (float)n->p_acc_n;
-        n->t0_k = n->t_acc_sum / (float)n->p_acc_n + 273.15f;
-        n->pad_ref = 1;
-    }
+    if (n->p_acc_n >= 10) zn_take_pad_avg(n);
     n->p_acc_sum = n->t_acc_sum = 0; n->p_acc_n = 0;
     n->have_org = 0;                 // next good fix becomes the origin
     n->baro_max = 0; n->med_n = 0;
@@ -334,12 +353,17 @@ static inline void zn_back_to_pad(zn_t *n)
     n->max_alt = 0;
 }
 
-/** Restart in flight (watchdog) without a pad reference: baro-only. */
-static inline void zn_start_in_flight(zn_t *n, float p0_guess, float t_flight_s)
+/**
+ * Restart in flight (watchdog) without a pad reference: baro-only.
+ * p0_guess / t0_k_guess: the pad pressure and temperature saved before the
+ * reset (0 = unknown; the temperature then falls back to ISA 15 C).
+ */
+static inline void zn_start_in_flight(zn_t *n, float p0_guess, float t0_k_guess, float t_flight_s)
 {
     n->mode = ZN_MODE_BARO_ONLY;
     n->liftoff = 1; n->burnout = (t_flight_s > 6.0f);
     n->p0 = p0_guess; n->pad_ref = (p0_guess > 1000.0f);
+    n->t0_k = zn_pad_temp_k(t0_k_guess);
     n->baro_max = -1e9f;
     zkf_reset(&n->kz, 0, 0, 50.0f, 50.0f, 0.1f);
 }
@@ -532,14 +556,10 @@ static inline void zn_baro(zn_t *n, float p_pa, float t_c, uint32_t now)
             n->p_acc_sum += p_pa - n->p_acc_sum / (float)n->p_acc_n;
             n->t_acc_sum += t_c - n->t_acc_sum / (float)n->p_acc_n;
         }
-        if (!n->pad_ref && n->p_acc_n >= 50) {    // provisional reference
-            n->p0 = n->p_acc_sum / (float)n->p_acc_n;
-            n->t0_k = n->t_acc_sum / (float)n->p_acc_n + 273.15f;
-            n->pad_ref = 1;
-        }
+        if (!n->pad_ref && n->p_acc_n >= 50) zn_take_pad_avg(n);   // provisional reference
     }
     if (!n->pad_ref) return;
-    const float h = zn_baro_alt(p_pa, n->p0);
+    const float h = zn_baro_alt(p_pa, n->p0, n->t0_k);
     n->baro_alt = h;
 
     // ---- trust decision --------------------------------------------------------

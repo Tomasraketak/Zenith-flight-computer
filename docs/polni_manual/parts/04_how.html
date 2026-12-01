@@ -1,0 +1,167 @@
+<!-- ============================== 12 NAVIGATION ============================== -->
+<section class="ZEN">
+<h2 class="sec"><span class="no">12</span>Navigace: poloha, výška, Mach<span class="tag">Position MCU</span></h2>
+<span class="pgmark">@@S12@@</span>
+<p class="lead">Position MCU spojuje dvě IMU, barometr, magnetometr a GPS do jednoho odhadu: tři Kalmanovy filtry (východ, sever, nahoru) se stavem <b>poloha · rychlost · chyba akcelerometru</b>, poháněné zrychlením otočeným do souřadnic rampy. Odhad posílá Masteru 100× za sekundu; o padácích nerozhoduje.</p>
+<div class="cols">
+<div>
+<h4>Na rampě</h4>
+<ul class="small">
+<li>Orientace přímo z gravitace a magnetometru (bez driftu gyra), deklinace <code>decl_deg</code> 5°.</li>
+<li>Chyba gyra (bias) se učí, když raketa stojí; po zapnutí 1 s průměr – proto modrá LED = nehýbat.</li>
+<li><b>Osa špičky</b> se určí sama (osa IMU, která ukazuje +1 g nahoru) nebo parametrem <code>nose_axis</code>.</li>
+<li>Zero-velocity update, jen když raketa opravdu stojí (zrychlení 1 g ± 0,05, gyro &lt; 3 °/s).</li>
+</ul>
+<h4>V letu</h4>
+<ul class="small">
+<li>Orientace jen integrací gyra (960 Hz, rozsah 4000 °/s, přesná rotace po vzorku – rotace rakety nevadí). Akcelerometr v letu měří tah a odpor, ne gravitaci, takže orientaci neovlivňuje.</li>
+<li>Zrychlení z LSM6DSV32X (±32 g) sloučené s LSM6DSV320X (±320 g) knihovnou VoltinoTrisenseV2 → jeden proud bez saturace.</li>
+<li>Mach = rychlost filtru / rychlost zvuku z teploty na rampě a standardního gradientu.</li>
+</ul>
+</div>
+<div>
+<h4>Barometr – jen když se mu dá věřit</h4>
+<ul class="small">
+<li><b>ne během hoření</b> motoru (tlak u základny, plamen) a 0,5 s po vyhoření,</li>
+<li><b>ne nad Mach 0,6</b> (zpět pod 0,5) – v pásmu ~0,75–1,3 je kvůli rázovým vlnám nepoužitelný; rezerva, protože i Mach je jen odhad,</li>
+<li><b>ne 2 s po každém pyro výstřelu</b> (přetlak v sekci).</li>
+</ul>
+<p class="small">Během nedůvěry je zmrazený i čítač odmítnutí, takže lživý barometr filtr nikdy „nepřetáhne“; po návratu důvěry se filtr plynule znovu ukotví.</p>
+<h4>Výška z tlaku a teplota</h4>
+<p class="small"><code>h = T<sub>rampa</sub> / 0,0065 · (1 − (p / p<sub>0</sub>)<sup>0,1903</sup>)</code>. Tlak <code>p<sub>0</sub></code> a teplota <code>T<sub>rampa</sub></code> jsou průměry z BMP580 v okamžiku PŘÍPRAVY. Konstantní chyba tlaku senzoru se v poměru <code>p/p<sub>0</sub></code> vyruší, <b>teplota ne</b>: výška na hPa roste s absolutní teplotou vzduchu, 5 % na 15 °C. Dřívější firmware počítal vždy s 15 °C (kap. 21).</p>
+<h4>GPS (MAX-M10S, UBX NAV-PVT 5 Hz, model „Airborne &lt;4 g“)</h4>
+<p class="small">Ignorována nad 4 g a 2 s potom, brána 5σ, kompenzace zpoždění, nové ukotvení po sérii odmítnutí. Když barometr nevěří, drží vertikálu i výška z GPS (je-li fix). Počátek (0, 0) se bere při PŘÍPRAVĚ.</p>
+</div>
+</div>
+
+<div class="fig w60">
+<svg viewBox="0 0 182 40" font-family="Inter" font-size="2.6">
+  <rect width="182" height="40" fill="#fbfcfe"/>
+  <path d="M12 30 H176" stroke="#64748b" stroke-width=".35"/>
+  <g fill="#475569" text-anchor="middle"><text x="12" y="35">0</text><text x="52" y="35">0,5</text><text x="68" y="35">0,6</text><text x="84" y="35">0,75</text><text x="132" y="35">1,3</text><text x="170" y="35">Mach</text></g>
+  <rect x="84" y="14" width="48" height="10" fill="#fde8e8"/><text x="108" y="20.5" text-anchor="middle" fill="#dc2626" font-weight="700">barometr nepoužitelný</text>
+  <path d="M12 9 H68" stroke="#0e9f6e" stroke-width="1.2"/><text x="14" y="7" fill="#0e9f6e" font-weight="700">stoupání: věří</text>
+  <path d="M68 9 H176" stroke="#d97706" stroke-width="1.2"/><text x="70" y="7" fill="#d97706" font-weight="700">nad 0,6 přestane věřit</text>
+  <path d="M12 27 H52" stroke="#0e9f6e" stroke-width="1.2"/><path d="M52 27 H176" stroke="#d97706" stroke-width="1.2" stroke-dasharray="2 1"/><text x="14" y="25.5" fill="#0e9f6e" font-weight="700">sestup: znovu věří pod 0,5</text>
+</svg>
+<div class="cap">Obr. 5 – Hystereze důvěry barometru. Hoření a 2 s po výstřelu platí nad tím vždy.</div>
+</div>
+
+<table class="ZEN tight" style="font-size:7.9pt">
+<tr><th>Výpadek</th><th>Následek</th></tr>
+<tr><td>GPS (nad 4 g, bez fixu)</td><td>vodorovná poloha jen z IMU; výšku drží barometr. Pro padáky nevadí.</td></tr>
+<tr><td>barometr nevěří (hoření, Mach, výstřel)</td><td>výška jen z IMU (+ GPS); po návratu důvěry se filtr ukotví zpět</td></tr>
+<tr><td>Position mlčí &gt; 200 ms (Master)</td><td>„navigace neplatná“: Master přejde na časovače <code>apo_backup_s</code> / <code>main_backup_s</code> / <code>p3_blind_s</code></td></tr>
+<tr><td>restart Position v letu (watchdog)</td><td>z drátu XIAO_SYNC pozná let → jen vertikální barometrický filtr s uloženým tlakem a teplotou rampy; dál hlasuje o apogeu (LED fialová)</td></tr>
+<tr><td>falešný start na rampě (otřes)</td><td>Master hlásí „na rampě, nevzlétlo“ a raketa stojí → Position se po 5 s vrátí do režimu rampy</td></tr>
+</table>
+<p class="small"><b>Hlasy pro apogeum:</b> KF – vertikální rychlost &lt; 0 po 150 ms (po vyhoření, pod Mach 0,5); barometr – medián 5 vzorků klesl o 4 m pod maximum, jen z důvěryhodných vzorků (falešné maximum z transsonické špičky se nezapočte). Master má navíc vlastní hlas vz &lt; 0 po 200 ms.</p>
+</section>
+
+<!-- ============================== 13 CHUTES & PYRO ============================== -->
+<section class="ZEN">
+<h2 class="sec"><span class="no">13</span>Padáky a pyro<span class="tag">Master MCU</span></h2>
+<span class="pgmark">@@S13@@</span>
+<p class="lead">Všechna tři pyra řídí Master (<code>zenith_flight.h</code>). Každý kanál se v letu odpálí nejvýš jednou, pulzem <code>pyro_pulse_ms</code> 300 ms. Rozbuška se zapálí za &lt; 10 ms; delší pulz jen zahřívá 2 W rezistory.</p>
+
+<div class="fig">
+<svg viewBox="0 0 182 52" font-family="Inter" font-size="2.6">
+  <defs><marker id="ar13" viewBox="0 0 6 6" refX="5" refY="3" markerWidth="3" markerHeight="3" orient="auto"><path d="M0 0 L6 3 L0 6 z" fill="#334155"/></marker></defs>
+  <rect width="182" height="52" fill="#fbfcfe"/>
+  <rect x="2" y="16" width="20" height="12" rx="1.5" fill="#fff" stroke="#334155" stroke-width=".35"/><text x="12" y="21.5" text-anchor="middle" font-weight="700">2S LiPo</text><text x="12" y="25.5" text-anchor="middle" fill="#64748b">VBAT</text>
+  <path d="M22 22 H34" stroke="#334155" stroke-width=".5" marker-end="url(#ar13)"/>
+  <rect x="34" y="14" width="26" height="16" rx="1.5" fill="#ecebfe" stroke="#4f46e5" stroke-width=".4"/><text x="47" y="19.5" text-anchor="middle" font-weight="700">Q3 (P-FET)</text><text x="47" y="23.5" text-anchor="middle" fill="#4f46e5">GP19 PYRO_SW_ARM</text><text x="47" y="27" text-anchor="middle" fill="#dc2626" font-weight="700">jen s RBF venku</text>
+  <rect x="38" y="36" width="18" height="10" rx="1.2" fill="#fde8e8" stroke="#dc2626" stroke-width=".35"/><text x="47" y="40.5" text-anchor="middle" font-weight="700" fill="#dc2626">RBF SW1</text><text x="47" y="44" text-anchor="middle" fill="#64748b" font-size="2.2">NC v cestě k Q4</text>
+  <path d="M47 36 V30" stroke="#dc2626" stroke-width=".4"/>
+  <path d="M28 22 V8 H74" fill="none" stroke="#64748b" stroke-width=".3" stroke-dasharray="1 .7"/><text x="30" y="6.5" fill="#64748b">R28 10 kΩ – bias pro měření kontinuity i ve SAFE</text>
+  <path d="M60 22 H80" stroke="#334155" stroke-width=".5" marker-end="url(#ar13)"/><text x="62" y="20" font-weight="700">PYRO_RAIL</text>
+  <path d="M74 8 V22" stroke="#64748b" stroke-width=".3" stroke-dasharray="1 .7"/>
+  <rect x="64" y="30" width="22" height="10" rx="1.2" fill="#fff" stroke="#64748b" stroke-width=".3"/><text x="75" y="34.5" text-anchor="middle">100k / 47k</text><text x="75" y="38" text-anchor="middle" fill="#64748b" font-size="2.2">ADS AIN3 PYRO_SENSE</text>
+  <path d="M70 22 V30" stroke="#64748b" stroke-width=".3"/>
+  <g>
+    <rect x="80" y="12" width="22" height="20" rx="1.2" fill="#fff" stroke="#334155" stroke-width=".3"/><text x="91" y="17" text-anchor="middle">2× 4,7 Ω ‖</text><text x="91" y="21" text-anchor="middle" fill="#64748b">(2,35 Ω, 2 W)</text><text x="91" y="26" text-anchor="middle" fill="#64748b">~3,5 A při 8,4 V</text>
+    <path d="M102 22 H112" stroke="#334155" stroke-width=".5" marker-end="url(#ar13)"/>
+    <rect x="112" y="12" width="26" height="20" rx="1.2" fill="#fff7ed" stroke="#ea580c" stroke-width=".35"/><text x="125" y="17.5" text-anchor="middle" font-weight="700">nálož</text><text x="125" y="21.5" text-anchor="middle">J7 / J12 / J13</text><text x="125" y="25.5" text-anchor="middle" fill="#64748b" font-size="2.2">− uzel → 100k/47k</text><text x="125" y="28.5" text-anchor="middle" fill="#64748b" font-size="2.2">→ ADS AIN0–2 = kontinuita</text>
+    <path d="M138 22 H148" stroke="#334155" stroke-width=".5" marker-end="url(#ar13)"/>
+    <rect x="148" y="12" width="30" height="20" rx="1.2" fill="#ecebfe" stroke="#4f46e5" stroke-width=".35"/><text x="163" y="17.5" text-anchor="middle" font-weight="700">AO3400A Q5–Q7</text><text x="163" y="21.5" text-anchor="middle">FIRE1/2/3 = GP16/17/18</text><text x="163" y="25.5" text-anchor="middle" fill="#4f46e5">HIGH = zážeh</text><text x="163" y="29" text-anchor="middle" fill="#64748b" font-size="2.2">→ GND</text>
+  </g>
+</svg>
+<div class="cap">Obr. 6 – Pyro řetězec rakety. Lišta (Q3) se zapne jen s vytaženým RBF – hardwarově. Kontinuita se měří přes R28 i při vypnuté liště (proud v řádu desítek µA).</div>
+</div>
+
+<table class="ZEN tight" style="font-size:8pt">
+<tr><th>Kanál</th><th>Pravidlo (výchozí parametry)</th></tr>
+<tr><td><b>PYRO1 drogue</b> (J7)</td><td>COAST, po <code>apo_lockout_s</code> 6 s a pod <code>apo_mach_max</code> 0,5: KF apogeum (<code>APO_KF</code>) nebo baro apogeum (<code>APO_BARO</code>) nebo vz &lt; 0 po 200 ms (<code>APO_VZ</code>). Bez platné navigace v <code>apo_backup_s</code> 25 s (<code>APO_TIMER_NAVLOST</code>), vždy nejpozději v <code>apo_max_s</code> 35 s (<code>APO_TIMER_MAX</code>).</td></tr>
+<tr><td><b>PYRO2 main</b> (J12)</td><td>nejdřív <code>main_min_delay_s</code> 1,5 s po drogue: výška &lt; <code>main_alt_m</code> a vz &lt; −1 m/s (<code>MAIN_ALT</code>; když už apogeum bylo pod main výškou, hned – <code>MAIN_LOW_APOGEE</code>). Bez navigace <code>main_backup_s</code> 100 s po drogue (<code>MAIN_TIMER</code>).</td></tr>
+<tr><td><b>PYRO3 záloha</b> (J13)</td><td>nálože obou padáků najednou, jen když <code>p3_enable</code> = 1: od <code>drogue_check_s</code> 4 s po drogue klesá rychleji než <code>drogue_fail_vz</code> 35 m/s po 0,5 s (<code>P3_DROGUE_FAIL</code>); od <code>main_check_s</code> 4 s po main rychleji než <code>main_fail_vz</code> 15 m/s (<code>P3_MAIN_FAIL</code>); bez navigace <code>p3_blind_s</code> 8 s po main (<code>P3_BLIND</code>, 0 = nikdy).</td></tr>
+</table>
+<div class="cols">
+<div class="card ZEN"><h4>Kontrola lišty v odpočtu</h4><p class="small">V T-<code>cd_arm_s</code> (5 s) se lišta zapne a za 0,5 s Master změří <code>PYRO_SENSE</code>: musí být ≥ ½ napětí baterie <b>a</b> ≥ 1,1× hodnota těsně před zapnutím (vypnutou ji R28 drží na ~0,8 × VBAT). Jinak ABORT 13 <code>ARM_FAIL</code>; v logu <code>PYRO RAIL … mV (before arming … mV, battery … mV)</code>.</p></div>
+<div class="card ZEN"><h4>DIAG režim (stůl)</h4><p class="small">Z IDLE/ABORT příkazem <code>DIAG 1</code> (GUI „DIAG režim“). Pak <code>ARM 1</code>, <code>FIRE n CONFIRM</code> (GUI: podržet tlačítko), <code>FORCEBAT</code>, <code>SERVOPWR</code>. S RBF zasunutým odpálení odmítne. Odpálení v DIAG se nepočítá jako letové (F zůstane 0). Výstup <code>DIAG 0</code> = SAFE.</p></div>
+</div>
+</section>
+
+<!-- ============================== 14 LAUNCH & POWER ============================== -->
+<section class="A">
+<h2 class="sec"><span class="no">14</span>Odpočet, detekce startu a napájení<span class="tag">celý systém</span></h2>
+<span class="pgmark">@@S14@@</span>
+<h4>Napájení rakety</h4>
+<div class="fig narrow">
+<svg viewBox="0 0 182 42" font-family="Inter" font-size="2.6">
+  <defs><marker id="ar14" viewBox="0 0 6 6" refX="5" refY="3" markerWidth="3" markerHeight="3" orient="auto"><path d="M0 0 L6 3 L0 6 z" fill="#334155"/></marker></defs>
+  <rect width="182" height="42" fill="#fbfcfe"/>
+  <rect x="2" y="4" width="34" height="12" rx="1.5" fill="#fdeee4" stroke="#ea580c" stroke-width=".35"/><text x="19" y="9.5" text-anchor="middle" font-weight="700" fill="#ea580c">pogo J1.2 – 5 V z rampy</text><text x="19" y="13.5" text-anchor="middle" fill="#64748b">F1 PTC 2 A → VIN_5V</text>
+  <rect x="2" y="24" width="34" height="14" rx="1.5" fill="#ecebfe" stroke="#4f46e5" stroke-width=".35"/><text x="19" y="29.5" text-anchor="middle" font-weight="700" fill="#4f46e5">2S LiPo → vypínač Q8</text><text x="19" y="33.5" text-anchor="middle" fill="#64748b">INA226 → VBAT → buck 5 V</text>
+  <path d="M36 10 H62" stroke="#334155" stroke-width=".5" marker-end="url(#ar14)"/><path d="M36 31 H62" stroke="#334155" stroke-width=".5" marker-end="url(#ar14)"/>
+  <rect x="62" y="6" width="34" height="30" rx="1.5" fill="#fff" stroke="#334155" stroke-width=".4"/><text x="79" y="12" text-anchor="middle" font-weight="700">TPS2116</text><text x="79" y="17" text-anchor="middle">přednost má pogo</text><text x="79" y="23" text-anchor="middle" fill="#4f46e5" font-weight="700">FORCE_BAT (T-10 s)</text><text x="79" y="27" text-anchor="middle" fill="#4f46e5">→ jede z baterie</text><text x="79" y="32" text-anchor="middle" fill="#64748b">i s pogem</text>
+  <path d="M96 21 H112" stroke="#334155" stroke-width=".5" marker-end="url(#ar14)"/><text x="98" y="19" font-weight="700">5V_SYS</text>
+  <rect x="112" y="6" width="66" height="30" rx="1.5" fill="#fff" stroke="#94a3b8" stroke-width=".3"/>
+  <text x="114" y="11.5">→ 3V3_COM: LoRa, flash, INA/ADS/PCA</text><text x="114" y="16">→ 3V3_NAV: IMU, baro, mag, GPS</text><text x="114" y="20.5">→ Pico (Master), XIAO (Position)</text><text x="114" y="25">→ kamera, bzučák, LED</text>
+  <text x="114" y="31" fill="#dc2626" font-weight="700">USB napájí JEN Pico – periférie ne</text>
+</svg>
+</div>
+<p class="small">Na rampě raketa jede z poga a baterie se nevybíjí. V T-<code>cd_force_bat_s</code> (10 s) Master zapne FORCE_BAT a za 1 s ověří na INA226, že z baterie teče &gt; 40 mA – jinak ABORT 12 (vypnutý vypínač, vadná baterie: po odpojení poga by raketa zhasla). Pyro lišta a serva berou vždy přímo z baterie (VBAT), ne z poga.</p>
+
+<h4>Detekce startu</h4>
+<table class="A" style="font-size:8.1pt">
+<tr><th>Kdy</th><th>Co stačí</th></tr>
+<tr><td>po T-0, nebo když rampa hlásí FIRED</td><td>JEDNO z: osové zrychlení &gt; <code>liftoff_g</code> 2,5 g po 60 ms · breakwire přetržený 30 ms (proti stavu na začátku odpočtu, podle <code>bw_mode</code>) · zmizí 5 V z poga a rampa mlčí</td></tr>
+<tr><td>před T-0 (předčasný zážeh)</td><td>jen zrychlení &gt; 3 g po 100 ms – breakwire ani pogo nestačí (otřesy, manipulace)</td></tr>
+<tr><td>start bez rampy (<code>ext_ign = 1</code>, z READY)</td><td>zrychlení &gt; 2,5 g po 100 ms A ještě jedno z: breakwire, ztráta poga, vlastní detekce Position. Odpočet v tomto režimu nejde.</td></tr>
+<tr><td>žádný start do <code>ign_wait_s</code> 5 s po T-0</td><td>ABORT 15 HANGFIRE</td></tr>
+</table>
+<div class="cols">
+<div class="card A"><h4>Breakwire (<code>bw_mode</code>)</h4><p class="small">0 = nepoužitý, 1 = stačí kterýkoli přetržený, 2 = musí oba. Počítá se jen drát, který byl celý při PŘÍPRAVĚ / začátku odpočtu (GUI „Breakwire / pogo“ 1 2).</p></div>
+<div class="card A"><h4>Restart Masteru za letu</h4><p class="small">Master si každých 100 ms ukládá stav letu do registrů watchdogu (stav, vypálené kanály, čas od startu, od drogue a od main). Po resetu pokračuje, zapne lištu (je-li RBF venku) a drží XIAO_SYNC.</p></div>
+</div>
+</section>
+
+<!-- ============================== 15 COMMS ============================== -->
+<section class="A">
+<h2 class="sec"><span class="no">15</span>Komunikace<span class="tag">celý systém</span></h2>
+<span class="pgmark">@@S15@@</span>
+<p class="lead">Pět spojů; na každém je jasné, kdo je master. Raketa poslouchá rádio jen v krátkých oknech – proto příkazy ze země nejsou okamžité a ABORT „čeká na okno“.</p>
+<table class="A" style="font-size:8pt">
+<tr><th>Spoj</th><th>Fyzicky</th><th>Rychlost / rámec</th><th>Co jím teče</th></tr>
+<tr><td>Position ↔ Master</td><td>UART0, deska (GP0/GP1)</td><td>921 600 Bd, rámec <code>5A E7 typ délka data CRC16</code></td><td>→ navigace 80 B 100 Hz, stav senzorů 10 Hz, surová IMU 25 Hz (diag) · ← stav mise 20 Hz, příkazy (pad ref, kalibrace gyra, GPS, deklinace, restart)</td></tr>
+<tr><td>XIAO_SYNC</td><td>drát Pico GP26 → XIAO GP17</td><td>HIGH = letí</td><td>tvrdá informace „jsme ve vzduchu“ i po restartu Position</td></tr>
+<tr><td>Raketa ↔ rampa</td><td>pogo J1 ↔ J3/J14, UART</td><td>115 200 Bd, stejný rámec</td><td>→ příkaz 12 B každých 50 ms (PING / PREPARE / COUNTDOWN t_rem / COMMIT / ABORT / SAFE, kanál, délka pulzu, GO) · ← stav rampy 20 B na každý příkaz</td></tr>
+<tr><td>LoRa</td><td>433 MHz, SF7, BW 250 kHz, CR 4/5, sync 0x2B, 20 dBm</td><td>telemetrie 52 B (~51 ms), uplink 16 B, maják rampy 26 B</td><td>↓ telemetrie 5 Hz (IDLE a po přistání 2 Hz) · ↑ příkazy jen v RX oknech · maják rampy 1 Hz jen bez rakety</td></tr>
+<tr><td>USB</td><td>Master, stanice, rampa</td><td>115 200, text</td><td>kap. 18</td></tr>
+</table>
+
+<h4>RX okna (TDMA) – kdy raketa poslouchá</h4>
+<div class="fig narrow">
+<svg viewBox="0 0 182 34" font-family="Inter" font-size="2.6">
+  <rect width="182" height="34" fill="#fbfcfe"/>
+  <path d="M6 20 H178" stroke="#64748b" stroke-width=".35"/>
+  <g fill="#ecebfe" stroke="#4f46e5" stroke-width=".3"><rect x="10" y="12" width="6" height="8"/><rect x="60" y="12" width="6" height="8"/><rect x="110" y="12" width="6" height="8"/></g>
+  <g fill="#94a3b8"><rect x="20" y="16" width="2" height="4"/><rect x="28" y="16" width="2" height="4"/><rect x="36" y="16" width="2" height="4"/><rect x="44" y="16" width="2" height="4"/><rect x="52" y="16" width="2" height="4"/><rect x="70" y="16" width="2" height="4"/><rect x="78" y="16" width="2" height="4"/><rect x="86" y="16" width="2" height="4"/><rect x="94" y="16" width="2" height="4"/><rect x="102" y="16" width="2" height="4"/><rect x="120" y="16" width="2" height="4"/><rect x="128" y="16" width="2" height="4"/></g>
+  <text x="10" y="9" fill="#4f46e5" font-weight="700">RX 300 ms</text><text x="60" y="9" fill="#4f46e5">+10 s</text><text x="110" y="9" fill="#4f46e5">+20 s</text>
+  <text x="20" y="25" fill="#64748b">telemetrie (každý paket nese „za kolik ms je okno“)</text>
+  <rect x="150" y="12" width="6" height="8" fill="#fde8e8" stroke="#dc2626" stroke-width=".35"/><text x="140" y="9" fill="#dc2626" font-weight="700">T-1,15 … T-0,85 s</text><path d="M168 10 V28" stroke="#ea580c" stroke-width=".6"/><text x="165" y="31" fill="#ea580c" font-weight="700">T-0</text>
+  <text x="132" y="25" fill="#dc2626" font-size="2.3">poslední okno; běžná okna se</text><text x="132" y="28" fill="#dc2626" font-size="2.3">posledním 1,6 s vyhnou</text>
+</svg>
+</div>
+<p class="small">Každý paket telemetrie říká, za kolik ms od <b>svého</b> začátku vysílání se otevře další okno – stanice se tak zamkne na okno s přesností ~2 ms bez GPS času. Stanice pošle v okně jeden příkaz (v čase +60 ms, ABORT a ODPOČET ještě kopii v +170 ms) a raketa ho potvrdí v nejbližším paketu (<code>seq</code> + <code>rc</code>). Kopii raketa pozná podle <b>seq, příkazu a argumentu</b>; stanice začíná <code>seq</code> po zapnutí náhodně, takže ani restart stanice nový příkaz nezahodí. Citlivé příkazy (PŘÍPRAVA, ODPOČET, ABORT, restart) nesou bezpečnostní token.</p>
+</section>

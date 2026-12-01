@@ -236,7 +236,9 @@ static void handle_cmd(const zl_pos_cmd_t &c)
         if (s_nav.mode == ZN_MODE_PAD) {
             zn_padref(&s_nav);
             uint32_t b; memcpy(&b, &s_nav.p0, 4);
-            watchdog_hw->scratch[1] = b;   // remember for a reset in flight
+            watchdog_hw->scratch[1] = b;   // remember for a reset in flight:
+            memcpy(&b, &s_nav.t0_k, 4);    // pad pressure and temperature
+            watchdog_hw->scratch[2] = b;
             watchdog_hw->scratch[0] = SCR_MAGIC;
         }
         break;
@@ -344,9 +346,12 @@ void setup()
     // Reset in flight? (watchdog reboot + Master's sync line high)
     delay(20);
     if (digitalRead(PIN_XIAO_SYNC) == HIGH) {
-        float p0 = 0;
-        if (watchdog_hw->scratch[0] == SCR_MAGIC) { uint32_t b = watchdog_hw->scratch[1]; memcpy(&p0, &b, 4); }
-        zn_start_in_flight(&s_nav, p0, 10.0f);
+        float p0 = 0, t0_k = 0;
+        if (watchdog_hw->scratch[0] == SCR_MAGIC) {
+            uint32_t b = watchdog_hw->scratch[1]; memcpy(&p0, &b, 4);
+            b = watchdog_hw->scratch[2];          memcpy(&t0_k, &b, 4);
+        }
+        zn_start_in_flight(&s_nav, p0, t0_k, 10.0f);
     }
 
     s_core0_ready = true;

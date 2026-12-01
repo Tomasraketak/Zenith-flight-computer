@@ -3,3 +3,4 @@ test/build/
 __pycache__/
 *.pyc
 build/
+docs/polni_manual/manual.html

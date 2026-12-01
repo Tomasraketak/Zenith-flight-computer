@@ -1,0 +1,236 @@
+<!-- ============================== 4 KIT ============================== -->
+<section class="A">
+<h2 class="sec"><span class="no">4</span>Co s sebou<span class="tag">v poli</span></h2>
+<span class="pgmark">@@S04@@</span>
+<p class="lead">Vytiskni a odškrtej doma. Co tu chybí, na louce nesehneš.</p>
+<div class="cols">
+<div class="ZEN">
+<h3><span class="k">Raketa Zenith</span></h3>
+<ul class="chk">
+<li>raketa se Zenithem (Master + Position), nabitá <b>2S LiPo</b> (≥ 8,0 V; start pod 7,2 V nejde)</li>
+<li>RBF kolíček s praporkem</li>
+<li>nálože + rozbušky: <b>drogue</b> (J7), <b>main</b> (J12), <b>záloha obou</b> (J13) + rezervní</li>
+<li>breakwire(y) do J8 / J9 (podle <code>bw_mode</code>)</li>
+<li>GPS anténa na U.FL (J6), volný výhled na oblohu</li>
+<li>kamera RunCam (J5), prázdná SD karta</li>
+<li>vypínač baterie (J14 / otočný SW2) – funkční</li>
+<li>USB kabel k Masteru (Pico 2) pro diagnostiku</li>
+<li>šroubovák na svorkovnice 5,08 a 2,54 mm</li>
+</ul>
+<h3><span class="k" style="color:var(--gs)">Pozemní stanice</span></h3>
+<ul class="chk GS">
+<li>stanice (Pico 2 W + Ra-02 + OLED) + anténa 433 MHz</li>
+<li>USB kabel stanice</li>
+<li>notebook nabitý + powerbanka</li>
+<li>GUI nainstalované (zástupci „Pozemní stanice“ a „Zenith diagnostika“), mapa stažená offline</li>
+<li>stativ / tyč pro anténu</li>
+<li>sluchátka (hlasový narátor)</li>
+</ul>
+</div>
+<div>
+<h3><span class="k" style="color:var(--rmp)">Rampa</span></h3>
+<ul class="chk RMP">
+<li>rampa (Rampa PCB1) + vodicí tyč / lišta, kolíky do země</li>
+<li>baterie rampy nabitá (2S, ≥ 7,4 V; pod 6,6 V rampa nezapálí)</li>
+<li><b>klíč J4</b> (u vedoucího rampy)</li>
+<li>pupeční kabel (pogo) rampa J3 / J14 ↔ raketa J1</li>
+<li>rozbuška motoru + rezerva</li>
+<li>multimetr (kontinuita, napětí)</li>
+<li>USB kabel (zástupce „Rampa diagnostika“)</li>
+</ul>
+<h3>Obecné</h3>
+<ul class="chk">
+<li>hasicí přístroj / lopata, kbelík vody</li>
+<li>lékárnička</li>
+<li>vysílačky pro tým</li>
+<li>izolepa, stahovací pásky, náhradní dráty</li>
+<li>vytištěný tento manuál</li>
+<li>povolení / NOTAM / souhlas majitele pozemku</li>
+<li>dalekohled, GPS v telefonu (dohledání ve vzdálenosti stovek metrů)</li>
+</ul>
+<div class="box tip"><span class="t">Doma před odjezdem</span><p>Nahraný firmware na obou deskách rakety, stanici i rampě · v diagnostice zkontrolované parametry (hlavně <code>main_alt_m</code>, časovače apogea, <code>rampa_ch</code>) a <b>PARAM SAVE</b> · smazaný letový záznam (<code>LOG ERASE</code>) · nabité všechny baterie.</p></div>
+</div>
+</div>
+</section>
+
+<!-- ============================== 5 SITE + RAMPA ============================== -->
+<section class="RMP">
+<h2 class="sec"><span class="no">5</span>Stanoviště a příprava rampy<span class="tag">rampa</span></h2>
+<span class="pgmark">@@S05@@</span>
+<p class="lead">Rampa sama pozná, že na pupeční šňůře je Zenith (UART na J3 nebo J14) a <b>napájí ho 5 V po pogu</b>. Raketa tak na rampě nevybíjí svou baterii – na tu se přepne až v T-10 s.</p>
+
+<div class="fig w60">
+<svg viewBox="0 0 182 62" font-family="Inter" font-size="2.8">
+  <defs><marker id="ar5" viewBox="0 0 6 6" refX="5" refY="3" markerWidth="3" markerHeight="3" orient="auto"><path d="M0 0 L6 3 L0 6 z" fill="#64748b"/></marker></defs>
+  <rect width="182" height="62" fill="#f6f8f3"/>
+  <circle cx="40" cy="32" r="24" fill="none" stroke="#dc2626" stroke-width=".4" stroke-dasharray="2 1.2"/>
+  <text x="40" y="5.5" text-anchor="middle" fill="#dc2626" font-size="2.5">bezpečná vzdálenost podle pravidel (motor!)</text>
+  <rect x="37" y="29" width="6" height="6" rx=".6" fill="#ea580c"/><text x="40" y="40" text-anchor="middle" font-weight="700" fill="#ea580c">rampa</text>
+  <rect x="2" y="48" width="12" height="9" rx="1" fill="#0d9488"/><text x="8" y="53.5" text-anchor="middle" fill="#fff" font-size="2.4" font-weight="700">stanice</text>
+  <path d="M14 50 L36 35" stroke="#0d9488" stroke-width=".35" stroke-dasharray="1 .8"/><text x="16" y="44" fill="#0d9488" font-size="2.3">přímá viditelnost</text>
+  <!-- wind and drift -->
+  <path d="M70 32 H160" stroke="#64748b" stroke-width=".5" marker-end="url(#ar5)"/>
+  <text x="96" y="29" fill="#475569" font-weight="700">vítr → drift</text>
+  <ellipse cx="150" cy="32" rx="24" ry="14" fill="#e3f6ee" stroke="#0e9f6e" stroke-width=".4"/>
+  <text x="150" y="31" text-anchor="middle" fill="#0e9f6e" font-weight="700">oblast přistání</text>
+  <text x="150" y="35" text-anchor="middle" fill="#0e9f6e" font-size="2.4">≈ 165 m na každý 1 m/s větru</text>
+  <text x="96" y="40" fill="#475569" font-size="2.4">(sestup ~165 s v simulaci:</text><text x="96" y="43.5" fill="#475569" font-size="2.4"> drogue ~25 m/s, main ~6 m/s)</text>
+</svg>
+<div class="cap">Obr. 3 – Stanoviště. Odhad driftu platí pro rychlosti klesání ze simulace – změř si je na prvních letech (letový záznam) a přepočítej.</div>
+</div>
+
+<div class="step"><div class="n">1</div><div class="b"><h4>Rampa bez rakety, klíč VYTAŽENÝ</h4><p>Zapni baterii rampy. <b>RGB modře bliká</b> = hledá raketu. Po ~2 s bez rakety rampa zapne LoRa a 1× za sekundu vysílá <b>maják</b>: stanice v režimu ZENITH ukáže „RAMPA BEZ RAKETY“ (OLED <code>RAMPA IDLE</code>, baterie, kontinuita, klíč). Volitelně připoj notebook přes USB a spusť „Rampa diagnostika“ (baterie, kontinuita, klíč, I²C periférie).</p></div></div>
+<div class="step"><div class="n">2</div><div class="b"><h4>Raketa na rampu, pupeční kabel</h4><p>Raketu nasaď na vodicí tyč, pogo kabel do <b>J3 nebo J14</b> rampy a do <b>J1</b> rakety. Rampa má 5 V v pogu zapnuté (kromě prvních 1,5 s po svém zapnutí) a raketa z něj naběhne. <b>RGB modrá trvale</b> = Zenith rozpoznán (azurová = Daidalos); LoRa rampy se vypne – vše jde přes raketu. Nad <b>2,5 A</b> rampa poga vypne; zpět „Rampa: napájení rakety ZAP“ ze stanice (až rampa zase vysílá sama) nebo přes USB.</p></div></div>
+<div class="step"><div class="n">3</div><div class="b"><h4>Rozbuška motoru</h4><p>Rozbušku připoj do <b>J5 (kanál 1)</b> – nebo J6 / J7 a pak v diagnostice rakety nastav <code>rampa_ch</code> 2 / 3 (raketa posílá kanál rampě v každé zprávě). Kontinuita = napětí na ADS1115 rampy ≥ <b>350 mV</b>. Délku zapalovacího pulzu určuje raketa (<code>rampa_fire_ms</code>, 1 s).</p></div></div>
+<div class="step"><div class="n">4</div><div class="b"><h4>Klíč J4 – až po PŘÍPRAVĚ a těsně před odchodem</h4><p>V IDLE rampa chybějící klíč a kontinuitu toleruje (to je normální při stavění). Po PŘÍPRAVĚ bez klíče hlásí FAULT <code>NO_KEY</code> (žlutě bliká). S klíčem a PŘÍPRAVOU: <b>RGB zelená = READY</b>. Klíč se vytahuje vždy, když jde někdo k rampě.</p></div></div>
+
+<table class="RMP tight">
+<tr><th>Rampa je READY, jen když</th><th>Kde zkontrolovat</th></tr>
+<tr><td>klíč J4 sepnutý</td><td>GUI stanice: „klíč ZAP“; OLED rampy <code>key1</code></td></tr>
+<tr><td>kontinuita na kanálu <code>rampa_ch</code> ≥ 350 mV</td><td>„rozbuška 1--“ (číslice = kanál s kontinuitou)</td></tr>
+<tr><td>baterie rampy ≥ 6,6 V</td><td>beacon / GUI „baterie rampy … V“</td></tr>
+<tr><td>I²C obvody rampy odpovídají (TCA9534, INA226, ADS1115)</td><td>chyba <code>HW</code> v masce rampy</td></tr>
+<tr><td>tlačítko SW1 není stisknuté</td><td>chyba <code>BTN_ABORT</code></td></tr>
+<tr><td>raketa je v READY a hlásí GO</td><td>chyba <code>ROCKET</code> (raketa NO-GO)</td></tr>
+</table>
+<div class="box warn"><span class="t">Rampa v ABORTu (fialová)</span><p>U Zenithu drží rampa ABORT zablokovaný, dokud nepřijde <b>SAFE</b> – obyčejné zprávy rakety ho nezruší. Pošli ze stanice <b>SAFE</b>: raketa ho rampě posílá opakovaně 400 ms (od opravy 12/2026 – dřív stačil jeden ztracený rámec a rampa zůstala viset). Bez rakety: SAFE ze stanice přímo rampě, USB diagnostika rampy, nebo vypnout a zapnout.</p></div>
+</section>
+
+<!-- ============================== 6 ROCKET ============================== -->
+<section class="ZEN">
+<h2 class="sec"><span class="no">6</span>Příprava rakety Zenith<span class="tag">Zenith</span></h2>
+<span class="pgmark">@@S06@@</span>
+<p class="lead">U rampy není notebook – raketa mluví světly a bzučákem. Master (RGB) říká, co dělá mise a jestli je GO; Position (RGB na XIAO) říká, jestli ví, kde je.</p>
+
+<div class="step"><div class="n">1</div><div class="b"><h4>Zapnutí – raketa svisle a v klidu, RBF zasunutý</h4><p>Raketa naběhne z poga (nebo z baterie vypínačem). Master <b>modrá</b> (BOOT) → po 3–8 s <b>zelená</b> (IDLE, GO) nebo <b>oranžově bliká</b> (IDLE, NO-GO – důvod v telemetrii). Position: <b>modrá</b> = kalibrace gyra, <b>nehýbat</b>; pak <b>oranžová</b> (bez GPS) → <b>zelená</b> (GPS fix). Červené blikání Position = senzor selhal → neletět.</p></div></div>
+<div class="step"><div class="n">2</div><div class="b"><h4>Baterie rakety zapnutá</h4><p>Zapni vypínač baterie, i když raketa jede z poga. V <b>T-10 s</b> se raketa přepne na vlastní baterii (FORCE_BAT) a když z ní do 1 s neteče proud &gt; 40 mA, odpočet skončí <code>ZE_BATT_SWITCH</code> – po odpojení poga by raketa ztratila napájení. Napětí ≥ <code>vbat_min_v</code> 7,2 V.</p></div></div>
+<div class="step"><div class="n">3</div><div class="b"><h4>Nálože padáků (RBF stále zasunutý)</h4><p><b>J7 = PYRO1 drogue</b>, <b>J12 = PYRO2 main</b>, <b>J13 = PYRO3 záložní nálože obou padáků</b>. Telemetrie C1 C2 (C3) musí svítit; C1 nebo C2 bez kontinuity = NO-GO, C3 jen když <code>req_cont3 = 1</code>. Breakwire do J8 / J9 – musí být celý, když začíná PŘÍPRAVA a odpočet.</p></div></div>
+<div class="step"><div class="n">4</div><div class="b"><h4>Kontrola ze stanice</h4><p>Záložka START: GO/NO-GO bez červených řádků kromě „RBF ZASUNUT“ (to je zatím v pořádku). Svislost na rampě &lt; <code>max_tilt_deg</code> 20° (GUI zelená pod 5°). Baterie, GPS (sat ≥ 5), rampa modrá.</p></div></div>
+<div class="step"><div class="n">5</div><div class="b"><h4>PŘÍPRAVA (ze stanice)</h4><p>Raketa si znovu změří rampu – <b>tlak a teplotu</b> (nula a měřítko barometru), GPS počátek, vyrovnání – zapne kameru (<code>cam_mode 1</code>) a rampa zkontroluje klíč, rozbušku a baterii → Master <b>azurová</b> (READY), rampa zelená. Raketa potvrdí v nejbližším RX okně (≤ 10 s). READY bez odpočtu se po 30 min samo vrátí do IDLE.</p></div></div>
+<div class="step"><div class="n">6</div><div class="b"><h4>Klíč rampy + RBF – poslední úkon u rampy</h4><p>Vedoucí rampy zasune klíč J4, pak vytáhne RBF. Pyro lišta zůstává vypnutá (zapne se v T-5 s) – raketa jen přestane hlásit NO-GO „RBF zasunut“. Všichni odcházejí.</p></div></div>
+
+<div class="box info"><span class="t">Proč je raketa NO-GO (pořadí, v jakém to raketa kontroluje)</span>
+<p>1 spojení s Position · 2 platná navigace · 11 I²C periférie (INA226, ADS1115, PCA9685) · 5 baterie · 6 kontinuita drogue · 7 kontinuita main · 8 kontinuita zálohy (jen když se vyžaduje) · 9 RBF · 18 náklon · 3 rampa mlčí · 4 rampa není READY. Číslo je kód chyby „E“ na OLED stanice – kap. 17.</p></div>
+<div class="box warn"><span class="t">Slunce a teplota</span><p>Výška z barometru se počítá s teplotou změřenou senzorem BMP580 na desce při PŘÍPRAVĚ. Raketa rozpálená na slunci hlásí vyšší teplotu, než má vzduch → výška vyjde o ~1,7 % na 5 °C větší: main se otevře asi o <b>5 m níž</b> na 300 m, apogeum vyjde o ~50 m vyšší. Stínit, nebo PŘÍPRAVU poslat až po vychladnutí. Teplotu vidíš v diagnostice (Poloha a senzory, <code>baro_temp</code>).</p></div>
+</section>
+
+<!-- ============================== 7 GS ============================== -->
+<section class="GS">
+<h2 class="sec"><span class="no">7</span>Pozemní stanice a GUI<span class="tag">pozemní stanice</span></h2>
+<span class="pgmark">@@S07@@</span>
+<p class="lead">Jedna stanice a jedno GUI pro Zenith i Daidalos (repo GroundStation). Rozdíl na rádiu je jen sync word – stanice slyší vždy jen zvolenou raketu. V repu Zenithu je ještě starší stanice jen pro Zenith (stejná deska, stejný protokol); tento manuál popisuje sjednocenou.</p>
+<h3>Zapojení a spuštění</h3>
+<ol>
+<li>Anténu 433 MHz vysoko (stativ), volný výhled na rampu.</li>
+<li>USB do notebooku → zástupce <b>„Pozemní stanice“</b> (sám se aktualizuje z GitHubu, bez internetu spustí to, co je na disku).</li>
+<li>Nahoře zvol <b>ZENITH · Sapphire</b>. OLED ukáže <code>ZENITH</code> a vpravo nahoře <code>Z</code>. Bez notebooku: drž BL 3 s.</li>
+<li>Zkontroluj horní lištu: kvalita spoje, RX okno se odpočítává (= stanice je zamčená na okna rakety).</li>
+<li>Zapni záznam a narátora (🔊). Vzhled „VENKU“ je na slunci čitelnější. Každý řádek ze stanice se ukládá do <code>Dokumenty\GroundStation\logs</code>.</li>
+</ol>
+<h3>Záložky GUI</h3>
+<table class="GS">
+<tr><th>Záložka</th><th>K čemu</th></tr>
+<tr><td><b>1 · LET</b></td><td>výška, rychlost, max. výška, <b>Mach</b>, zrychlení, vzdálenost od rampy, grafy, mapa</td></tr>
+<tr><td><b>2 · START</b></td><td>GO/NO-GO z telemetrie (Position, GPS, barometr, flash/I²C, baterie, PYRO1–3, RBF, svislost, rampa), předstartovní procedura, odeslání startu (napsat <code>START</code>), příkazy: SAFE, pad ref, bzučák, kamera, <b>výška mainu</b>, napájení rakety z rampy, restart</td></tr>
+<tr><td><b>3 · DIAGNOSTIKA</b></td><td>dlaždice Mach, main, baterie, GPS, breakwire / pogo, důvod NO-GO, kamera / bzučák; zdraví, pyro C/F, LIŠTA, ARM, RBF; signál, log, poslední surový řádek</td></tr>
+<tr><td><b>ABORT</b></td><td>velké tlačítko nahoře, <span class="kbd">Ctrl</span>+<span class="kbd">Shift</span>+<span class="kbd">A</span>, nebo na stanici BC držet 1,5 s. Není okamžitý – odejde v nejbližším RX okně rakety (každých 10 s, v odpočtu navíc T-1 s).</td></tr>
+</table>
+<div class="cols">
+<div class="card GS"><h4>Výška hlavního padáku</h4><p class="small">Ze záložky START (příkaz <code>MAINALT</code>, 100–1000 m) v IDLE / READY. Raketa ji uloží do flash a hned ji vrací v telemetrii („Hlavní padák … m“) – zkontroluj, že tam je, co chceš. Výška je <b>nad rampou</b>, ne nad místem dopadu (svah!).</p></div>
+<div class="card GS"><h4>Stav uplinku</h4><p class="small"><b>ve frontě</b> → čeká na RX okno · <b>odesláno</b> / <b>odesláno 2×</b> (ABORT a ODPOČET jdou dvakrát v jednom okně) · <b>POTVRZENO</b> s kódem rc (OK, nebo důvod odmítnutí, kap. 17) · <b>NEPOTVRZENO</b> po 3 oknech bez odpovědi. Opakování je bezpečné: kopii raketa pozná podle čísla, příkazu i argumentu.</p></div>
+</div>
+<div class="box info"><span class="t">Diagnostická konzole na USB rakety (doma, na stole)</span><p>Zástupce „Zenith diagnostika“ (<code>gui/zenith_diag.py</code>): Přehled (Go/No-Go, 3-D raketa, náklon), Poloha a senzory, Grafy, Surová data IMU (i osa špičky), Aktuátory a pyro (DIAG režim, odpálení podržením, FORCE_BAT, kamera, bzučák), Parametry a časování (úpravy, uložení do flash, export/import JSON), Letový záznam. USB napájí jen Pico – pro periférie zapni baterii nebo rampu.</p></div>
+</section>
+
+<!-- ============================== 8 COUNTDOWN ============================== -->
+<section class="A">
+<h2 class="sec"><span class="no">8</span>GO / NO-GO, odpočet a start<span class="tag">celý systém</span></h2>
+<span class="pgmark">@@S08@@</span>
+<p class="lead">Start je řetěz tří strojů: stanice pošle žádost, raketa ji přijme a drží čas T-0, rampa se k tomuto času zamkne a v T-0 zapálí. Každý článek může start zastavit – a raketa ho po cestě ještě dvakrát kontroluje sama (baterie, pyro lišta).</p>
+<div class="fig w80">
+<svg viewBox="0 0 182 74" font-family="Inter" font-size="2.6">
+  <defs><marker id="ar8" viewBox="0 0 6 6" refX="5" refY="3" markerWidth="3" markerHeight="3" orient="auto"><path d="M0 0 L6 3 L0 6 z" fill="#334155"/></marker></defs>
+  <rect width="182" height="74" fill="#fbfcfe"/>
+  <g font-weight="800" font-size="2.8"><text x="2" y="15" fill="#0d9488">STANICE</text><text x="2" y="35" fill="#4f46e5">MASTER</text><text x="2" y="55" fill="#ea580c">RAMPA</text></g>
+  <path d="M16 14 H180 M16 34 H180 M16 54 H180" stroke="#cbd5e1" stroke-width=".4"/>
+  <!-- time labels -->
+  <g font-size="2.3" fill="#475569" text-anchor="middle"><text x="20" y="6">PŘÍPRAVA</text><text x="46" y="6">ODPOČET N s</text><text x="88" y="6">T-10 s</text><text x="112" y="6">T-5 s</text><text x="140" y="6">T-1,15…-0,85 s</text><text x="158" y="6">T-0,3 s</text><text x="172" y="6">T-0</text></g>
+  <path d="M88 8 V70 M112 8 V70 M158 8 V70 M172 8 V70" stroke="#e2e8f0" stroke-width=".3" stroke-dasharray="1 1"/>
+  <!-- prepare -->
+  <path d="M19 14 L19 32" stroke="#0d9488" stroke-width=".5" marker-end="url(#ar8)"/><text x="20.5" y="22" fill="#0d9488">PREPARE</text><text x="20.5" y="25" fill="#64748b">(RX okno)</text>
+  <path d="M24 34 L24 52" stroke="#4f46e5" stroke-width=".5" marker-end="url(#ar8)"/><text x="25.5" y="44" fill="#4f46e5">PREPARE 20 Hz</text><text x="25.5" y="61" fill="#ea580c">→ READY</text>
+  <path d="M30 32 L30 16" stroke="#4f46e5" stroke-width=".4" stroke-dasharray="1 .7" marker-end="url(#ar8)"/><text x="31" y="20" fill="#4f46e5">ACK</text>
+  <!-- countdown -->
+  <path d="M44 14 L44 32" stroke="#0d9488" stroke-width=".5" marker-end="url(#ar8)"/><text x="45.5" y="22" fill="#0d9488">COUNTDOWN N</text><text x="45.5" y="25" fill="#64748b">(jen READY + GO)</text>
+  <rect x="50" y="40" width="106" height="8" rx="1" fill="#ecebfe" stroke="#4f46e5" stroke-width=".25"/>
+  <text x="52" y="45" fill="#4f46e5">každých 50 ms t_rem → rampa drží T-0 (skok &gt; 200 ms = ABORT) a hlídá GO</text>
+  <!-- force bat / arm -->
+  <circle cx="88" cy="34" r="1.3" fill="#4f46e5"/><text x="80" y="30" fill="#4f46e5" font-weight="700">FORCE_BAT</text><text x="78" y="38.5" fill="#64748b">+1 s proud ≥ 40 mA</text>
+  <circle cx="112" cy="34" r="1.3" fill="#dc2626"/><text x="104" y="30" fill="#dc2626" font-weight="700">pyro lišta ZAP</text><text x="106" y="38.5" fill="#64748b">+0,5 s napětí lišty</text>
+  <!-- final window -->
+  <rect x="134" y="12" width="12" height="24" rx="1" fill="#fde8e8" stroke="#dc2626" stroke-width=".3"/><text x="140" y="21" text-anchor="middle" fill="#dc2626" font-weight="700">ABORT?</text><text x="140" y="25" text-anchor="middle" fill="#dc2626" font-size="2.2">poslední</text><text x="140" y="28" text-anchor="middle" fill="#dc2626" font-size="2.2">okno</text>
+  <!-- commit -->
+  <path d="M158 34 L158 52" stroke="#4f46e5" stroke-width=".6" marker-end="url(#ar8)"/><text x="148" y="62" fill="#ea580c" font-weight="700">COMMITTED</text><text x="159" y="31" fill="#4f46e5" font-weight="700">COMMIT</text>
+  <!-- ignition -->
+  <circle cx="172" cy="54" r="1.8" fill="#ea580c"/><text x="166" y="68" fill="#ea580c" font-weight="800">ZÁŽEH 1 s</text>
+  <path d="M174 54 L174 36" stroke="#ea580c" stroke-width=".4" stroke-dasharray="1 .7" marker-end="url(#ar8)"/><text x="162" y="26" fill="#4f46e5" font-size="2.3">start detekován</text>
+</svg>
+<div class="cap">Obr. 4 – Časování startu (není v měřítku). Raketa přijímá příkazy jen ve 300 ms RX oknech (každých 10 s; v odpočtu navíc povinné okno v T-1 s, běžná okna se posledním 1,6 s vyhýbají). Od T-300 ms už nic ze země start nezastaví.</div>
+</div>
+<h3>Postup</h3>
+<ul class="chk">
+<li><span class="who">automaticky</span>Spojení čerstvé (paket &lt; 2 s).</li>
+<li><span class="who">automaticky</span>Raketa GO – v kontrole žádný červený řádek.</li>
+<li><span class="who">operátor</span>PŘÍPRAVA odeslána a POTVRZENA raketou (rc OK), Master azurová.</li>
+<li><span class="who">automaticky</span>Rampa READY: klíč, rozbuška na <code>rampa_ch</code>, baterie.</li>
+<li><span class="who">ručně</span>Prostor vyklizen, všichni v bezpečné vzdálenosti.</li>
+<li><span class="who">ručně</span>RBF vytažen, klíč rampy zapnut.</li>
+<li><span class="who">ručně</span>Vedoucí startu dal souhlas.</li>
+<li><span class="who">operátor</span>▶ ODESLAT START → napiš <code>START</code>. Délka 10–3600 s. Odpočet se počítá od chvíle, kdy příkaz <b>raketa uslyší</b> – RX okno může být až za 10 s.</li>
+<li><span class="who">automaticky</span>„POTVRZENO – odpočet běží“; Master oranžová rychle, rampa oranžová + pípání (posledních 10 s rychleji).</li>
+</ul>
+<table class="A tight" style="font-size:7.9pt">
+<tr><th>Odpočet se sám zastaví (ABORT), když…</th><th>kód</th><th>kdo to pozná</th></tr>
+<tr><td>raketa přestane být GO (navigace, Position, baterie, kontinuita, RBF zpět, náklon, I²C)</td><td>1–18</td><td>Master</td></tr>
+<tr><td>rampa mlčí &gt; 0,6 s, hlásí ABORT / FAULT, nebo do 1,5 s nepřešla do odpočtu</td><td>3, 17, 4</td><td>Master</td></tr>
+<tr><td>v T-10 s se nepodařilo přejít na baterii (proud &lt; 40 mA)</td><td>12</td><td>Master</td></tr>
+<tr><td>pyro lišta 0,5 s po zapnutí neukazuje ≥ ½ baterie a +10 % proti stavu před zapnutím</td><td>13</td><td>Master</td></tr>
+<tr><td>rampa nepotvrdila COMMIT do T-100 ms</td><td>14</td><td>Master</td></tr>
+<tr><td>ABORT ze stanice (GUI, BC 1,5 s) nebo SAFE během odpočtu</td><td>16</td><td>Master</td></tr>
+<tr><td>rampa: klíč, baterie, kontinuita, chyba HW, tlačítko SW1, raketa přestala hlásit GO, raketa mlčí &gt; 1,5 s, skok T-0 &gt; 200 ms, COMMIT nepřišel</td><td>17</td><td>rampa (Master pak zruší odpočet)</td></tr>
+<tr><td>do <code>ign_wait_s</code> 5 s po T-0 nevzlétla (hangfire)</td><td>15</td><td>Master</td></tr>
+</table>
+</section>
+
+<!-- ============================== 9 AFTER ============================== -->
+<section class="A">
+<h2 class="sec"><span class="no">9</span>Po startu: přistání, dohledání, selhání<span class="tag">celý systém</span></h2>
+<span class="pgmark">@@S09@@</span>
+<div class="box info"><span class="t">Po ABORTu</span><p>Raketa zůstane v ABORT (Master fialově rychle, pípá) a drží důvod v telemetrii („Důvod přerušení: …“). Pyro lišta je vypnutá, FORCE_BAT vypnutý, rampa dostala ABORT. Pošli <b>SAFE</b> → raketa IDLE a rampa IDLE (SAFE jde rampě opakovaně 400 ms). Pak oprav příčinu a znovu od PŘÍPRAVY. Z ABORTu PŘÍPRAVA přímo nejde (<code>rc 3</code>).</p></div>
+<h3>Normální let</h3>
+<p>GUI hlásí BOOST → COAST → DROGUE → MAIN → LANDED; narátor „Liftoff … Burnout … Apogee. Drogue … Main parachute … Landed“. Po přistání se telemetrie zpomalí na 2 Hz a poslední polohu ukáže mapa (a OLED stanice, strana 1: lat / lon).</p>
+<table class="A">
+<tr><th>Po přistání</th><th>Co raketa udělá</th></tr>
+<tr><td>+10 s</td><td>vypne pyro lištu (pokud zrovna nepálí)</td></tr>
+<tr><td>+<code>locate_after_s</code> 30 s</td><td>bzučák pro dohledání: 0,6 s tón každé 2 s (vypne ho SAFE nebo „Bzučák VYP“)</td></tr>
+<tr><td>+60 s / +66 s</td><td>kamera přestane nahrávat / vypne se</td></tr>
+<tr><td>+120 s</td><td>přestane zapisovat do letového záznamu</td></tr>
+</table>
+<ul class="chk">
+<li>Přiblížit se s tím, že záložní nálože (PYRO3) mohou být nevystřelené. Zasunout RBF, odpojit nálože.</li>
+<li>SAFE ze stanice vypne bzučák a pyro.</li>
+<li>Stáhnout letový záznam: diagnostika → Letový záznam (nebo USB <code>LOG DUMP</code>). Log je ve flash, vypnutí nevadí.</li>
+<li>Zapsat: apogeum, max. Mach, důvody PYRO1/PYRO2 (<code>APO_KF</code>, <code>MAIN_ALT</code> …), rychlosti klesání pod drogue a main → upravit časovače a odhad driftu.</li>
+</ul>
+<h3>Selhání zážehu motoru (hangfire)</h3>
+<p>V T-0 se nic nestalo. Rampa po 1 s pulzu ukazuje FIRED (červená, světlo, bzučák) a po 5 s přejde do IDLE. Raketa čeká <code>ign_wait_s</code> 5 s a pak ABORT <code>HANGFIRE</code>. Rampa po zážehu <b>30 min nevysílá</b> (pásmo patří raketě) – její maják ve stanici neuvidíš, to je normální.</p>
+<ul class="chk">
+<li>Čekat ≥ 5 min (doutnající zapalovač).</li>
+<li>Vedoucí rampy: vytáhnout klíč J4, pak zasunout RBF rakety.</li>
+<li>SAFE ze stanice, vyměnit rozbušku, zkontrolovat kontinuitu, nový pokus od PŘÍPRAVY.</li>
+</ul>
+<div class="cols">
+<div class="card ZEN"><h4>Padák se neotevřel</h4><p class="small">Raketa to pozná z rychlosti klesání: 4 s po drogue rychleji než 35 m/s, nebo 4 s po main rychleji než 15 m/s (po 0,5 s) → <b>PYRO3</b> odpálí záložní nálože obou padáků. Bez navigace 8 s po main naslepo. V logu <code>PYRO3 BACKUP (P3_…)</code>.</p></div>
+<div class="card ZEN"><h4>Ztráta spojení nebo restart za letu</h4><p class="small">Ztráta rádia nevadí – raketa se rozhoduje sama, stanice ukazuje „LOST n s“. Master po resetu watchdogem pokračuje v letu (stav, vypálené kanály, časy). Position po resetu jede jen barometrem s uloženou referencí tlaku a teploty a dál hlasuje o apogeu. Bez navigace Master přejde na časovače.</p></div>
+</div>
+</section>

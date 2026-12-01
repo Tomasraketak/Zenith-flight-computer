@@ -4,7 +4,8 @@
 //  (zenith_flight.h), with a barometer that lies in the transonic band,
 //  during the burn and at every ejection, and a GPS that drops out above
 //  4 g. Scenarios: nominal, drogue failure, main failure, navigation link
-//  lost, no GPS, extreme transonic baro error, pad vibration.
+//  lost, no GPS, extreme transonic baro error, pad vibration, cold and hot
+//  day (the barometer has to scale the altitude by the pad temperature).
 //
 //      make -C test        (or:  g++ -std=c++17 -O2 -I../firmware/common sim_test.cpp)
 // =====================================================================
@@ -29,6 +30,7 @@ struct Scenario {
     bool no_gps = false;
     float transonic_err_m = 120;  // baro error in the 0.75..1.3 Mach band
     float main_alt = 300;
+    float temp_c = 22;            // pad air temperature (ISA lapse rate above it)
     uint32_t seed = 1;
 };
 
@@ -163,9 +165,10 @@ static Result run(const Scenario &sc, bool verbose)
             if (mach > 0.75f && mach < 1.3f) err += sc.transonic_err_m * (0.6f + 0.4f * sinf(t * 7.0f));
             if (t < baro_spike_until) err += -60.0f;                            // ejection overpressure
             const double h = z + err;
-            const float p0 = 98000.0f;
-            const float p = p0 * powf(1.0f - (float)h / 44330.77f, 1.0f / 0.190263f);
-            zn_baro(&nav, p, 22.0f, now);
+            // the real atmosphere of the day: pad temperature, 6.5 K/km lapse rate
+            const float p0 = 98000.0f, t0_k = sc.temp_c + 273.15f;
+            const float p = p0 * powf(1.0f - (float)h * 0.0065f / t0_k, 1.0f / 0.190263f);
+            zn_baro(&nav, p, sc.temp_c + 0.3f * N(rng), now);
             if (launched && !(sp / 340.0f > 0.75f && sp / 340.0f < 1.3f) && tf > t_burn + 1 && have_nav) {
                 const float e = fabsf(navout.alt - (float)z);
                 if (e > r.max_err_alt_subsonic && chute == 0) r.max_err_alt_subsonic = e;
@@ -259,14 +262,27 @@ int main()
       CHECK(!r.false_liftoff, "no false liftoff on the pad");
       CHECK(r.t_drogue >= r.t_apo_true - 0.5f && r.t_drogue <= r.t_apo_true + 1.5f, "drogue at apogee (%.2f vs %.2f)", r.t_drogue, r.t_apo_true);
       CHECK(r.why_d == ZF_WHY_APO_KF || r.why_d == ZF_WHY_APO_BARO || r.why_d == ZF_WHY_APO_VZ, "drogue by navigation");
-      CHECK(fabsf(r.alt_main_true - 300) < 40, "main at 300 m (%.0f)", r.alt_main_true);
+      CHECK(fabsf(r.alt_main_true - 300) < 10, "main at 300 m (%.0f)", r.alt_main_true);
       CHECK(r.t_p3 < 0, "no backup charge");
       CHECK(r.t_landed > 0, "landing detected");
       CHECK(r.max_err_alt_subsonic < 30, "subsonic altitude error %.1f m", r.max_err_alt_subsonic); }
 
     printf("== main altitude 500 m\n");
     { Scenario s; s.main_alt = 500; Result r = run(s, false); report(s, r);
-      CHECK(fabsf(r.alt_main_true - 500) < 40, "main at 500 m (%.0f)", r.alt_main_true); }
+      CHECK(fabsf(r.alt_main_true - 500) < 10, "main at 500 m (%.0f)", r.alt_main_true); }
+
+    // With the ISA 15 C scale for every day the main came 26 m low at -10 C
+    // and 17 m high at +32 C (5 % per 15 K): the tolerance here catches that.
+    printf("== cold day -10 C\n");
+    { Scenario s; s.temp_c = -10; Result r = run(s, false); report(s, r);
+      CHECK(fabsf(r.alt_main_true - 300) < 10, "main at 300 m (%.0f)", r.alt_main_true);
+      CHECK(r.t_drogue >= r.t_apo_true - 0.5f && r.t_drogue <= r.t_apo_true + 1.5f, "drogue at apogee (%.2f vs %.2f)", r.t_drogue, r.t_apo_true);
+      CHECK(r.max_err_alt_subsonic < 30, "subsonic altitude error %.1f m", r.max_err_alt_subsonic); }
+
+    printf("== hot day +32 C, main 500 m\n");
+    { Scenario s; s.temp_c = 32; s.main_alt = 500; Result r = run(s, false); report(s, r);
+      CHECK(fabsf(r.alt_main_true - 500) < 10, "main at 500 m (%.0f)", r.alt_main_true);
+      CHECK(r.max_err_alt_subsonic < 30, "subsonic altitude error %.1f m", r.max_err_alt_subsonic); }
 
     printf("== drogue does not open\n");
     { Scenario s; s.drogue_fails = true; Result r = run(s, true); report(s, r);

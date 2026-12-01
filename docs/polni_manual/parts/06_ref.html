@@ -1,0 +1,181 @@
+<!-- ============================== 19 PARAMETERS ============================== -->
+<section class="R">
+<h2 class="sec"><span class="no">19</span>Parametry a důležitá čísla<span class="tag">reference</span></h2>
+<span class="pgmark">@@S19@@</span>
+<p class="lead">Všechny nastavitelné hodnoty žijí v tabulce <code>zenith_params.h</code> v Masteru a ukládají se do flash (<code>PARAM SAVE</code>, v GUI „Uložit do flash“). Mimo odpočet a let. Mez min–max hlídá raketa sama.</p>
+<div class="cols">
+<div>
+<table class="R params tight" style="font-size:7.4pt">
+<tr><th>Parametr</th><th>Výchozí (rozsah)</th><th>Význam</th></tr>
+<tr><td colspan="3"><b>Padáky</b></td></tr>
+<tr><td><code>main_alt_m</code></td><td>300 (100–1000)</td><td>výška mainu nad rampou [m]; i ze stanice</td></tr>
+<tr><td><code>main_min_delay_s</code></td><td>1,5 (0,5–10)</td><td>min. odstup main po drogue</td></tr>
+<tr><td><code>drogue_fail_vz</code></td><td>35 (10–150)</td><td>rychlejší klesání po drogue = selhání [m/s]</td></tr>
+<tr><td><code>drogue_check_s</code></td><td>4 (1–20)</td><td>od kdy po PYRO1 se kontroluje</td></tr>
+<tr><td><code>main_fail_vz</code></td><td>15 (4–60)</td><td>rychlejší klesání po main = selhání</td></tr>
+<tr><td><code>main_check_s</code></td><td>4 (1–20)</td><td>od kdy po PYRO2 se kontroluje</td></tr>
+<tr><td><code>p3_enable</code></td><td>1 (0–1)</td><td>PYRO3 (záloha obou) povolen</td></tr>
+<tr><td><code>p3_blind_s</code></td><td>8 (0–900)</td><td>bez navigace PYRO3 po main [s], 0 = nikdy</td></tr>
+<tr><td><code>pyro_pulse_ms</code></td><td>300 (20–2000)</td><td>délka pulzu (2 W rezistory!)</td></tr>
+<tr><td colspan="3"><b>Apogeum a časovače</b></td></tr>
+<tr><td><code>apo_lockout_s</code></td><td>6 (1–60)</td><td>nejdřív po startu, kdy smí být apogeum</td></tr>
+<tr><td><code>apo_mach_max</code></td><td>0,5 (0,2–0,9)</td><td>nad tímto Machem se apogeum neuzná</td></tr>
+<tr><td><code>apo_backup_s</code></td><td>25 (3–180)</td><td>drogue časovačem bez navigace, T+</td></tr>
+<tr><td><code>apo_max_s</code></td><td>35 (3–300)</td><td>drogue <b>vždy</b> nejpozději v T+</td></tr>
+<tr><td><code>main_backup_s</code></td><td>100 (3–900)</td><td>main časovačem po drogue bez navigace</td></tr>
+<tr><td><code>burn_max_s</code></td><td>6 (0,5–30)</td><td>nejdelší hoření, pak COAST</td></tr>
+<tr><td><code>landed_still_s</code></td><td>5 (2–60)</td><td>klid pro detekci přistání</td></tr>
+<tr><td colspan="3"><b>Senzory a rádio</b></td></tr>
+<tr><td><code>nose_axis</code></td><td>0 (0–6)</td><td>osa špičky: 0 auto, 1 +X, 2 −X, 3 +Y, 4 −Y, 5 +Z, 6 −Z</td></tr>
+<tr><td><code>decl_deg</code></td><td>5 (−30–30)</td><td>magnetická deklinace</td></tr>
+<tr><td><code>tlm_hz</code></td><td>5 (1–10)</td><td>LoRa telemetrie (IDLE/LANDED max 2)</td></tr>
+<tr><td><code>cont_min_mv</code></td><td>300 (50–3000)</td><td>práh kontinuity na ADS1115 [mV na pinu]</td></tr>
+</table>
+</div>
+<div>
+<table class="R params tight" style="font-size:7.4pt">
+<tr><th>Parametr</th><th>Výchozí (rozsah)</th><th>Význam</th></tr>
+<tr><td colspan="3"><b>Odpočet a start</b></td></tr>
+<tr><td><code>cd_force_bat_s</code></td><td>10 (3–120)</td><td>v T- přepnout na baterii</td></tr>
+<tr><td><code>cd_arm_s</code></td><td>5 (1–60)</td><td>v T- zapnout pyro lištu (+0,5 s kontrola)</td></tr>
+<tr><td><code>ign_wait_s</code></td><td>5 (1–30)</td><td>čekání na start po T-0, pak HANGFIRE</td></tr>
+<tr><td><code>liftoff_g</code></td><td>2,5 (1,5–10)</td><td>detekce startu: osové zrychlení 60 ms</td></tr>
+<tr><td><code>bw_mode</code></td><td>1 (0–2)</td><td>breakwire: 0 ne, 1 kterýkoli, 2 oba</td></tr>
+<tr><td><code>ext_ign</code></td><td>0 (0–1)</td><td>start bez rampy (externí zážeh)</td></tr>
+<tr><td><code>ready_timeout_min</code></td><td>30 (1–240)</td><td>READY bez odpočtu → IDLE</td></tr>
+<tr><td colspan="3"><b>Rampa</b></td></tr>
+<tr><td><code>rampa_ch</code></td><td>1 (1–3)</td><td>kanál rozbušky motoru (J5 / J6 / J7)</td></tr>
+<tr><td><code>rampa_fire_ms</code></td><td>1000 (100–5000)</td><td>délka zapalovacího pulzu rampy</td></tr>
+<tr><td colspan="3"><b>Go / No-Go</b></td></tr>
+<tr><td><code>vbat_min_v</code></td><td>7,2 (6,0–8,4)</td><td>min. napětí baterie (2S)</td></tr>
+<tr><td><code>req_cont3</code></td><td>0 (0–1)</td><td>vyžadovat kontinuitu PYRO3</td></tr>
+<tr><td><code>max_tilt_deg</code></td><td>20 (2–60)</td><td>max. náklon na rampě</td></tr>
+<tr><td colspan="3"><b>Ostatní</b></td></tr>
+<tr><td><code>cam_mode</code></td><td>1 (0–1)</td><td>kamera zap od PŘÍPRAVY, nahrává od odpočtu</td></tr>
+<tr><td><code>locate_after_s</code></td><td>30 (0–900)</td><td>bzučák po přistání za [s]</td></tr>
+</table>
+<h4>Konstanty v kódu (ne parametry)</h4>
+<p class="small" style="font-size:7.4pt">
+<b>Rádio:</b> 433,0 MHz · SF7 · BW 250 kHz · CR 4/5 · preambule 8 · sync word 0x2B · 20 dBm · RX okno 300 ms každých 10 s, poslední okno T-1,15 … T-0,85 s, uplink v +60 ms (kopie +170 ms), max. 3 okna.<br>
+<b>Odpočet:</b> 10–3600 s · rampa dostává zprávu každých 50 ms · COMMIT v T-300 ms, potvrzení do T-100 ms · rampa offline po 600 ms · FORCE_BAT proud ≥ 40 mA po 1 s · lišta ≥ ½ VBAT a ≥ 1,1× předchozí po 0,5 s · SAFE rampě opakovaně 400 ms.<br>
+<b>Navigace:</b> čerstvost 200 ms · barometr nevěří nad Mach 0,6 (zpět pod 0,5), 0,5 s po vyhoření, 2 s po výstřelu · GPS ignorována nad 4 g + 2 s, min. 5 satelitů, h_acc ≤ 25 m, brána 5σ · apogeum KF 150 ms, baro pokles 4 m · teplota rampy mimo −40…+60 °C → 15 °C.<br>
+<b>Rampa:</b> baterie ≥ 6,6 V · kontinuita ≥ 350 mV · raketa mlčí 1,5 s → ABORT · skok T-0 &gt; 200 ms → ABORT · FIRED → IDLE po 5 s · 5 V do poga vypne nad 2,5 A · po zážehu 30 min rádio vypnuté.
+</p>
+</div>
+</div>
+</section>
+
+<!-- ============================== 20 PINOUT ============================== -->
+<section class="R">
+<h2 class="sec"><span class="no">20</span>Zapojení (pinout) v kostce<span class="tag">reference</span></h2>
+<span class="pgmark">@@S20@@</span>
+<p class="lead">Úplné tabulky: <code>docs/PINOUT.md</code> a netlist <code>hardware/zenith_netlist_v2_8.txt</code> (piny Pico a XIAO stejné jako v2.4).</p>
+<div class="cols">
+<div>
+<h4>Master – Pico 2 (U15)</h4>
+<table class="ZEN" style="font-size:7.8pt">
+<tr><th>GP</th><th>funkce</th><th>GP</th><th>funkce</th></tr>
+<tr><td>0 / 1</td><td>UART0 ↔ Position 921 600</td><td>16 / 17 / 18</td><td>FIRE1 / 2 / 3 (HIGH = zážeh)</td></tr>
+<tr><td>2–6</td><td>LoRa Ra-02 SPI0 (SCK, MOSI, MISO, NSS, DIO0)</td><td>19</td><td>PYRO_SW_ARM (lišta)</td></tr>
+<tr><td>7</td><td>RBF: LOW = venku</td><td>20 / 21</td><td>breakwire 1 / 2 (LOW = celý)</td></tr>
+<tr><td>8 / 9</td><td>UART1 ↔ rampa (pogo J1.3 / J1.4)</td><td>22</td><td>kamera RunCam (PIO UART)</td></tr>
+<tr><td>10–13</td><td>flash W25Q128 SPI1</td><td>26</td><td>XIAO_SYNC (HIGH = let)</td></tr>
+<tr><td>14 / 15</td><td>I²C1: INA226 0x40, PCA9685 0x41, ADS1115 0x48</td><td>27 / 28</td><td>RGB LED · pogo 5 V (ADC, VIN/2)</td></tr>
+</table>
+<table class="ZEN" style="font-size:7.8pt">
+<tr><th>PCA9685</th><th>funkce</th><th>ADS1115</th><th>vstup (dělič 100k/47k)</th></tr>
+<tr><td>LED6</td><td>napájení kamery</td><td>AIN0</td><td>kontinuita CH1 drogue</td></tr>
+<tr><td>LED7</td><td>napájení serv (nepoužito)</td><td>AIN1</td><td>kontinuita CH2 main</td></tr>
+<tr><td>LED8</td><td>reset LoRa (LOW = reset)</td><td>AIN2</td><td>kontinuita CH3 záloha</td></tr>
+<tr><td>LED9</td><td>bzučák (PWM ~1,5 kHz)</td><td>AIN3</td><td>PYRO_SENSE = pyro lišta</td></tr>
+<tr><td>LED10</td><td>FORCE_BAT</td><td>LED0–5</td><td>serva – nepoužito</td></tr>
+</table>
+<h4>Position – XIAO RP2350 (U16)</h4>
+<table class="ZEN" style="font-size:7.8pt">
+<tr><th>pin</th><th>funkce</th></tr>
+<tr><td>GP2–5 (SPI0)</td><td>LSM6DSV32X ±32 g, INT1 GP27</td></tr>
+<tr><td>GP9–12 (SPI1)</td><td>LSM6DSV320X ±320 g, INT1 GP28</td></tr>
+<tr><td>GP6 / GP7 (I²C1)</td><td>BMP580 0x46, MMC5983MA 0x30; BARO_INT GP26</td></tr>
+<tr><td>GP20 / GP21 (UART1)</td><td>GPS MAX-M10S, PPS GP16, anténa U.FL J6</td></tr>
+<tr><td>GP0 / GP1 (UART0)</td><td>↔ Master</td></tr>
+<tr><td>GP17</td><td>XIAO_SYNC z Masteru</td></tr>
+</table>
+</div>
+<div>
+<h4>Konektory rakety</h4>
+<table class="ZEN" style="font-size:7.8pt">
+<tr><th>ref</th><th>co</th></tr>
+<tr><td><b>J1</b> pogo</td><td>1 GND · 2 5 V vstup (PTC 2 A) · 3 TX → rampa · 4 RX ← rampa</td></tr>
+<tr><td>J2 XT60</td><td>baterie 2S (ochrana proti přepólování)</td></tr>
+<tr><td>J14 / SW2</td><td>vypínač baterie (SW_PWR na GND = zapnuto)</td></tr>
+<tr><td><b>J7 / J12 / J13</b></td><td>PYRO1 drogue / PYRO2 main / PYRO3 záloha: + lišta přes 2,35 Ω, − FET</td></tr>
+<tr><td>J8 / J9</td><td>breakwire 1 / 2 (1 signál, 2 GND)</td></tr>
+<tr><td>J5</td><td>RunCam: 1 5V_CAM · 2 GND · 3 RX kamery</td></tr>
+<tr><td>J6</td><td>GPS anténa U.FL (aktivní)</td></tr>
+<tr><td>SW1</td><td>RBF mikrospínač DM1-135P</td></tr>
+</table>
+<h4>Pupeční šňůra rampa ↔ raketa</h4>
+<table class="RMP" style="font-size:7.8pt">
+<tr><th>pin</th><th>rampa J3 (GP0/GP1)</th><th>rampa J14 (GP8/GP9)</th><th>Zenith J1</th></tr>
+<tr><td>1</td><td>GND</td><td>GND</td><td>GND</td></tr>
+<tr><td>2</td><td>UMB_5V</td><td>UMB_5V</td><td>5 V vstup</td></tr>
+<tr><td>3</td><td>→ GP1 (UART0 RX)</td><td>→ GP9 (UART1 RX)</td><td>TX</td></tr>
+<tr><td>4</td><td>← GP0 (UART0 TX)</td><td>← GP8 (UART1 TX)</td><td>RX</td></tr>
+</table>
+<h4>Pozemní stanice – Pico 2 W</h4>
+<table class="GS" style="font-size:7.8pt">
+<tr><th>GP</th><th>funkce</th></tr>
+<tr><td>11, 12, 14, 15, 20, 21</td><td>LoRa Ra-02 (SPI1): CS, MISO, SCK, MOSI, RST, DIO0</td></tr>
+<tr><td>4 / 5</td><td>OLED SSD1306 0x3C (I²C0)</td></tr>
+<tr><td>3 / 6 / 10</td><td>tlačítka BL / BC / BR (aktivní HIGH)</td></tr>
+</table>
+</div>
+</div>
+</section>
+
+<!-- ============================== 21 CHANGES ============================== -->
+<section class="R">
+<h2 class="sec"><span class="no">21</span>Změny po auditu a známá omezení<span class="tag">reference</span></h2>
+<span class="pgmark">@@S21@@</span>
+<h4>Opravy z prosince 2026 (firmware se nahrává na Master, Position i stanici)</h4>
+<table class="R" style="font-size:8pt">
+<tr><th>Co bylo špatně</th><th>Dopad na práci v poli</th></tr>
+<tr><td><b>Zenith_Master se v Arduino IDE nepřeložil</b> (<code>'ParamImage' does not name a type</code>).</td><td>Žádný – jen se teď dá nahrát. Všechny sketche se ověřují skutečným Arduino překladem (<code>tools/arduino_build.sh</code>, CI).</td></tr>
+<tr><td><b>Výška z barometru vždy s 15 °C</b> – ±150 m v apogeu 3 km a ±15 m u mainu 300 m na každých 15 °C rozdílu.</td><td>Výška se počítá s teplotou na rampě při PŘÍPRAVĚ. Pozor na slunce (kap. 6). Simulace letu má stejnou atmosféru, main se otevírá ve 300 / 500 m ±10 m i za −10 °C a +32 °C.</td></tr>
+<tr><td><b>Po restartu stanice mohla raketa nový příkaz zahodit jako duplikát a přesto ho potvrdit</b> (výsledkem předchozího).</td><td>Kopie se poznají podle čísla, příkazu i argumentu; stanice začíná číslování náhodně. Opakování příkazu je bezpečné.</td></tr>
+<tr><td><b>Kontrola pyro lišty chyběla</b> – kód 13 byl popsaný, ale nikdy se nekontroloval.</td><td>0,5 s po zapnutí lišty se měří <code>PYRO_SENSE</code>; bez lišty by nevystřelil drogue ani main. <b>Před prvním ostrým odpočtem ověř na stole</b> (níže, bod 4).</td></tr>
+<tr><td><b>Rampa mohla zůstat viset v ABORTu</b> – po SAFE dostala jediný příkaz SAFE.</td><td>SAFE se rampě opakuje 400 ms. Když je rampa přesto fialová, SAFE ještě jednou (kap. 5).</td></tr>
+</table>
+<div class="cols">
+<div>
+<h4>Předletové zkoušky (na stole, před prvním letem)</h4>
+<ol class="small">
+<li><b>Osa špičky a orientace:</b> raketa špičkou nahoru → náklon ~0°, osa špičky sedí; nakloň o 10° → náklon i azimut se pohnou.</li>
+<li><b>Kontinuita:</b> PYRO1–3 s rozbuškou / bez; případně uprav <code>cont_min_mv</code>.</li>
+<li><b>Pyro test v DIAG</b> se žárovkou místo nálože (<code>FIRE n CONFIRM</code>), i s RBF zasunutým (nesmí vystřelit).</li>
+<li><b>Napětí lišty (PYRO_SENSE):</b> v DIAG s RBF venku a 2–3 žárovkami / rozbuškami: „Pyro lišta“ vypnutá ~0,8 × VBAT, po <code>ARM 1</code> ≈ VBAT. Kontrola v odpočtu počítá s děličem 100k/47k (R69 / R70); kdyby byl výrazně jiný, zablokuje každý start.</li>
+<li><b>FORCE_BAT:</b> na rampě s vypnutým vypínačem baterie musí odpočet skončit kódem 12.</li>
+<li><b>Celý odpočet na stole</b> s rampou a žárovkou místo rozbušky motoru: ABORT tlačítkem rampy, ABORT ze země v posledním okně, vytažení poga během odpočtu. V logu <code>PYRO RAIL … mV</code>.</li>
+<li><b>Dosah rádia</b> s letovými anténami; <b>GPS</b> venku (fix, potvrzená konfigurace).</li>
+<li><b>Časovače</b> <code>apo_backup_s</code> / <code>apo_max_s</code> / <code>main_backup_s</code> podle simulace konkrétního motoru.</li>
+</ol>
+</div>
+<div>
+<h4>Známá omezení</h4>
+<ul class="small">
+<li><b>Nic z toho ještě neběželo na skutečném hardwaru</b> – logika je ověřená jen simulací na PC.</li>
+<li>Teplota pro výšku je teplota čipu BMP580 v raketě, ne vzduchu (slunce, ohřev elektroniky).</li>
+<li><code>main_alt_m</code> je výška <b>nad rampou</b>; přistání ve svahu nebo v údolí to posune.</li>
+<li>Barometr se nepoužívá při hoření, nad Mach 0,6 (zpět až pod 0,5) a 2 s po výstřelu – výšku pak drží IMU a GPS; GPS nad 4 g vypadává.</li>
+<li>Časovače apogea jsou pro ~22 s do apogea; s jiným motorem je nutné je přenastavit.</li>
+<li>PYRO3 odpálí záložní nálože <b>obou</b> padáků najednou.</li>
+<li>Serva a jejich napájení jsou na desce, ale firmware je nepoužívá (žádné aktivní řízení).</li>
+<li>5 Hz telemetrie vysílá ~26 % času – nad typickým limitem 10 % pro 433 MHz.</li>
+<li>Stanice v repu Zenithu (<code>firmware/Ground_Station</code>) je starší verze jen pro Zenith; tento manuál popisuje sjednocenou stanici z repa GroundStation.</li>
+</ul>
+</div>
+</div>
+</section>
+
+</body>
+</html>

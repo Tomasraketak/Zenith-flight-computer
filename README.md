@@ -45,6 +45,8 @@ log: `%LOCALAPPDATA%\Zenith\launch.log`.
 | Diagnostické GUI | [`gui/zenith_diag.py`](gui/zenith_diag.py) (rozložení a funkce jako diagnostická konzole Daidalosu, `gui/zenith_widgets.py`, `gui/voltino_style.py`) | PC + raketa (Master) na USB |
 | Sdílený kód | [`firmware/common`](firmware/common) | protokol, navigace, letová logika, parametry |
 | Pinout | **[`docs/PINOUT.md`](docs/PINOUT.md)** | z netlistu `hardware/zenith_netlist_v2_4.txt` |
+| Netlist desky (aktuální) | **[`hardware/zenith_netlist_v2_8.txt`](hardware/zenith_netlist_v2_8.txt)** | PCB export 2026-11-30; piny Pico/XIAO stejné jako v2.4 |
+| Proudové limity | **[`hardware/PROUDOVE_LIMITY.md`](hardware/PROUDOVE_LIMITY.md)** | pyro, serva, kamera |
 | USB protokoly | [`docs/USB_PROTOCOL.md`](docs/USB_PROTOCOL.md) | |
 
 ```

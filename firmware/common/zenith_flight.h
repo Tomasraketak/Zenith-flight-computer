@@ -56,6 +56,7 @@ typedef struct {
 typedef struct {
     uint8_t  state;           // ZS_BOOST .. ZS_LANDED
     uint32_t t_liftoff, t_burnout, t_drogue, t_main, t_p3, t_still0, t_neg_vz0, t_fail0;
+    uint32_t t_nav_bad0;      // navigation not usable since (0 = usable)
     uint8_t  fired;           // ZF_CH*
     uint8_t  why_drogue, why_main, why_p3;
     float    max_alt;
@@ -63,6 +64,8 @@ typedef struct {
     float    max_mach;
     float    max_g;
 } zf_t;
+
+#define ZF_NAV_LOST_S 1.0f   // navigation away this long -> backup timers
 
 static inline void zf_begin(zf_t *f, uint32_t now)
 {
@@ -89,7 +92,14 @@ static inline uint8_t zf_step(zf_t *f, const zf_in_t *in, const float *p)
         if (in->vz > f->max_vz) f->max_vz = in->vz;
         if (in->mach > f->max_mach) f->max_mach = in->mach;
         if (in->acc_mag_g > f->max_g) f->max_g = in->acc_mag_g;
+        f->t_nav_bad0 = 0;
+    } else {
+        if (!f->t_nav_bad0) f->t_nav_bad0 = now ? now : 1;
+        f->t_neg_vz0 = f->t_fail0 = 0;      // half-run votes do not survive a gap
     }
+    // The backup timers take over only when the navigation stays away: a single
+    // bad packet, or the first loops after a watchdog restart, must not fire.
+    const int nav_lost = !in->nav_ok && zf_since(now, f->t_nav_bad0) >= ZF_NAV_LOST_S;
 
     // ------------------------------------------------------------- BOOST
     if (f->state == ZS_BOOST) {
@@ -113,7 +123,7 @@ static inline uint8_t zf_step(zf_t *f, const zf_in_t *in, const float *p)
                     else if (in->nav_flags & ZL_NAV_APO_BARO) why = ZF_WHY_APO_BARO;
                     else if (f->t_neg_vz0 && zf_since(now, f->t_neg_vz0) >= 0.2f) why = ZF_WHY_APO_VZ;
                 }
-            } else if (t >= p[ZP_APO_BACKUP_S]) {
+            } else if (nav_lost && t >= p[ZP_APO_BACKUP_S]) {
                 why = ZF_WHY_APO_TIMER_NAVLOST;
             }
         }
@@ -135,7 +145,7 @@ static inline uint8_t zf_step(zf_t *f, const zf_in_t *in, const float *p)
             if (in->nav_ok) {
                 if (in->alt < p[ZP_MAIN_ALT] && in->vz < -1.0f)
                     why = (f->max_alt < p[ZP_MAIN_ALT]) ? ZF_WHY_MAIN_LOW_APOGEE : ZF_WHY_MAIN_ALT;
-            } else if (td >= p[ZP_MAIN_BACKUP_S]) {
+            } else if (nav_lost && td >= p[ZP_MAIN_BACKUP_S]) {
                 why = ZF_WHY_MAIN_TIMER;
             }
         }
@@ -169,7 +179,7 @@ static inline uint8_t zf_step(zf_t *f, const zf_in_t *in, const float *p)
                         fire |= ZF_CH3; f->fired |= ZF_CH3; f->t_p3 = now; f->why_p3 = ZF_WHY_P3_MAIN_FAIL;
                     }
                 } else f->t_fail0 = 0;
-            } else if (!in->nav_ok && p[ZP_P3_BLIND_S] > 0.0f && tm >= p[ZP_P3_BLIND_S]) {
+            } else if (nav_lost && p[ZP_P3_BLIND_S] > 0.0f && tm >= p[ZP_P3_BLIND_S]) {
                 fire |= ZF_CH3; f->fired |= ZF_CH3; f->t_p3 = now; f->why_p3 = ZF_WHY_P3_BLIND;
             }
         }
@@ -190,7 +200,7 @@ static inline uint8_t zf_step(zf_t *f, const zf_in_t *in, const float *p)
 //
 //  mode 0 (countdown, after T-0 or rampa FIRED):
 //        accel > liftoff_g for 60 ms   OR breakwire(s) broken 30 ms
-//        OR pogo 5 V lost (rocket left the pad)
+//        OR umbilical lost, confirmed by the navigation (zf_umb_liftoff)
 //  mode 1 (countdown, before T-0 — premature ignition):
 //        accel > liftoff_g + 0.5 for 100 ms only
 //  mode 2 (external ignition, READY):
@@ -200,6 +210,19 @@ static inline uint8_t zf_step(zf_t *f, const zf_in_t *in, const float *p)
 typedef struct {
     uint32_t t_acc0, t_bw0;
 } zf_lift_t;
+
+/**
+ * "The umbilical is gone" as a liftoff sign (mode 0). A rampa that browns out
+ * while it fires the igniter looks the same as a rocket that has left, and a
+ * false liftoff would fire the drogue on the pad. So while the navigation is
+ * good it has to show some motion as well; without navigation it counts alone.
+ */
+static inline int zf_umb_liftoff(int umb_lost, int nav_ok, float alt, float vz, uint16_t nav_flags)
+{
+    if (!umb_lost) return 0;
+    if (!nav_ok) return 1;
+    return vz > 5.0f || alt > 3.0f || (nav_flags & ZL_NAV_LIFTOFF);
+}
 
 static inline int zf_liftoff(zf_lift_t *l, int mode, uint32_t now, int nav_fresh, float acc_axial_g,
                              uint16_t nav_flags, int bw_broken, int umb_lost, const float *p)

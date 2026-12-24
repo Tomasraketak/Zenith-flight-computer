@@ -331,6 +331,9 @@ static inline void zn_back_to_pad(zn_t *n)
 {
     n->mode = ZN_MODE_PAD;
     n->liftoff = n->burnout = n->apo_kf = n->apo_baro = 0;
+    // half-run timers too: a stale start time would let the next flight latch
+    // burnout / apogee from a single sample
+    n->lift_t0 = n->burn_t0 = n->apo_t0 = 0;
     n->max_alt = 0;
 }
 
@@ -342,6 +345,19 @@ static inline void zn_start_in_flight(zn_t *n, float p0_guess, float t_flight_s)
     n->p0 = p0_guess; n->pad_ref = (p0_guess > 1000.0f);
     n->baro_max = -1e9f;
     zkf_reset(&n->kz, 0, 0, 50.0f, 50.0f, 0.1f);
+}
+
+/**
+ * The IMU stopped delivering samples. In flight the filter goes on with the
+ * barometer alone (the caller then ticks it with zn_imu_idle()); on the pad
+ * nothing is done here, zn_output() reports the solution as not valid.
+ */
+static inline void zn_imu_lost(zn_t *n)
+{
+    if (n->mode != ZN_MODE_FLIGHT) return;
+    n->mode = ZN_MODE_BARO_ONLY;
+    // altitude and speed were good a moment ago: keep them, open the sigmas
+    zkf_reset(&n->kz, n->kz.x[0], n->kz.x[1], 10.0f, 15.0f, 0.1f);
 }
 
 // ---------------------------------------------------------------- IMU
@@ -472,6 +488,8 @@ static inline void zn_imu(zn_t *n, const float a_g[3], const float g_dps[3], flo
 
     if (n->liftoff && !n->burnout) {
         const int dec = (n->mode == ZN_MODE_BARO_ONLY) ? 0 : (n->acc_axial_g < -0.05f);
+        // without an IMU the burn can only be timed
+        if (n->mode == ZN_MODE_BARO_ONLY && (uint32_t)(now - n->t_liftoff_ms) > 6000u) { n->burnout = 1; n->t_burnout_ms = now; }
         if (dec) {
             if (!n->burn_t0) n->burn_t0 = now ? now : 1;
             if ((uint32_t)(now - n->burn_t0) >= 100u) { n->burnout = 1; n->t_burnout_ms = now; }
@@ -487,6 +505,14 @@ static inline void zn_imu(zn_t *n, const float a_g[3], const float g_dps[3], flo
     // transonic flag with hysteresis
     if (n->mach > n->cfg.mach_distrust) n->transonic = 1;
     else if (n->mach < n->cfg.mach_retrust) n->transonic = 0;
+}
+
+/** Time step without an IMU (BARO_ONLY): 1 g along the nose, no rotation. */
+static inline void zn_imu_idle(zn_t *n, float dt, uint32_t now)
+{
+    float a[3]; zn_axis_vec(n->nose_axis, a);
+    const float g[3] = { n->gbias[0], n->gbias[1], n->gbias[2] };
+    zn_imu(n, a, g, dt, now);
 }
 
 static inline void zn_mag(zn_t *n, const float m[3])
@@ -522,7 +548,12 @@ static inline float zn_median5(const float *b, uint8_t cnt)
 
 static inline void zn_baro(zn_t *n, float p_pa, float t_c, uint32_t now)
 {
-    if (!(p_pa > 1000.0f && p_pa < 130000.0f)) { n->baro_ok = 0; return; }
+    if (!(p_pa > 1000.0f && p_pa < 130000.0f)) {
+        // one bad I2C read is not a dead barometer; 200 ms of them are. Then it
+        // is not trusted either, so GPS height takes over (zn_gps).
+        if ((uint32_t)(now - n->last_baro_ms) > 200u) { n->baro_ok = 0; n->baro_trust = 0; }
+        return;
+    }
     n->baro_ok = 1;
     n->last_baro_ms = now;
     if (n->mode == ZN_MODE_PAD || n->mode == ZN_MODE_INIT) {
@@ -652,7 +683,12 @@ static inline void zn_output(zn_t *n, zl_nav_t *o, int imu_ok, int mag_present)
     o->qw = n->q[0]; o->qx = n->q[1]; o->qy = n->q[2]; o->qz = n->q[3];
     o->max_alt = n->max_alt;
     uint16_t f = 0;
-    const int valid = imu_ok && n->pad_ref && n->baro_ok &&
+    // On the pad everything must work. In flight one of the two is enough:
+    // barometer alone (BARO_ONLY), or inertial + GPS while sig_alt stays small.
+    const int src = (n->mode == ZN_MODE_BARO_ONLY) ? n->baro_ok
+                  : (n->mode == ZN_MODE_FLIGHT)    ? imu_ok
+                                                   : (imu_ok && n->baro_ok);
+    const int valid = src && n->pad_ref &&
                       (n->mode == ZN_MODE_PAD || n->mode == ZN_MODE_FLIGHT || n->mode == ZN_MODE_BARO_ONLY) &&
                       o->sig_alt < 30.0f && (o->alt == o->alt);
     if (valid) f |= ZL_NAV_VALID;

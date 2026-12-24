@@ -1,5 +1,6 @@
 // =====================================================================
-//  ZENITH v2.4 — MASTER MCU (U15, Raspberry Pi Pico 2)
+//  ZENITH — MASTER MCU ("M" on the board, U15 in older netlists,
+//  Raspberry Pi Pico 2)
 //
 //  "What is the mission doing?" Owns the mission state machine, the
 //  countdown with the launch pad (Rampa) over the pogo umbilical, the three
@@ -9,11 +10,11 @@
 //  Board : Raspberry Pi Pico 2 (arduino-pico core, rp2040:rp2040:rpipico2)
 //  Needs : LoRa (sandeepmistry), Adafruit NeoPixel
 //
-//  Pinout (zenith_netlist_v2_4.txt — full table in docs/PINOUT.md):
+//  Pinout (production netlist 2026-12-24 — full table in docs/PINOUT.md):
 //    GP0/GP1   UART0 (Serial1)  link to the Position MCU, 921600 Bd
 //    GP2..GP6  SPI0  LoRa Ra-02: SCK GP2, MOSI GP3, MISO GP4, NSS GP5, DIO0 GP6
 //    GP7       RBF_NC_SENSE  (LOW = RBF out, pyro rail can be armed)
-//    GP8/GP9   UART1 (Serial2)  umbilical TX/RX -> pogo J1.3 / J1.4, 115200 Bd
+//    GP8/GP9   UART1 (Serial2)  umbilical TX/RX -> CN1.3 / CN1.4, 115200 Bd
 //    GP10..13  SPI1  W25Q128 flash: SCK GP10, MOSI GP11, MISO GP12, CS GP13
 //    GP14/GP15 I2C1 (Wire1)  INA226 0x40, ADS1115 0x48, PCA9685 0x41
 //    GP16/17/18 FIRE1/2/3 (low-side AO3400A)    GP19 PYRO_SW_ARM (rail Q3)
@@ -108,6 +109,7 @@ static uint8_t  s_rmp_seq = 0;
 
 // pyro outputs
 static bool     s_armed = false;
+static uint32_t s_arm_ms = 0;                // when the rail was switched on
 static uint8_t  s_fired = 0;                 // channels fired (flight)
 static uint32_t s_fire_end[3] = { 0, 0, 0 };
 
@@ -116,6 +118,7 @@ static uint32_t s_t0_ms = 0;                 // T-0 in millis()
 static bool     s_cd_active = false;
 static bool     s_force_bat = false;
 static bool     s_commit_sent = false;
+static bool     s_rmp_fired = false;         // the rampa has reported FIRED in this countdown
 static uint32_t s_bat_check_ms = 0;
 static uint8_t  s_bw_at_start = 0;           // breakwires intact when the countdown started
 static zf_lift_t s_lift = {};
@@ -128,7 +131,7 @@ static zf_t     s_fl = {};
 static bool     s_cam_on = false, s_cam_rec = false, s_locate = false;
 static bool     s_diag_buzz = false;
 static uint32_t s_buzz_until = 0;
-static bool     s_flash_ok = false;
+static volatile bool s_flash_ok = false;      // set by core 0 once the log head is known
 static uint32_t s_flash_jedec = 0;
 static uint8_t  s_last_ul_seq = 0, s_last_ul_rc = ZL_RC_NONE;
 static uint8_t  s_reset_reason = 0;
@@ -143,6 +146,9 @@ static SerialPIO         s_cam(PIN_CAM_TX, NOPIN);
 struct UplinkMsg { zl_uplink_t u; uint32_t rx_ms; int16_t rssi; };
 static queue_t s_ul_q;                                    // core1 -> core0
 struct LogRec { uint8_t b[64]; };
+// Types used in function signatures must stand above the first function: the
+// Arduino builder puts its generated prototypes there.
+struct ParamImage { uint32_t magic; uint16_t count; uint16_t seq; float v[ZP_COUNT]; uint16_t crc; uint16_t _pad; };
 static queue_t s_log_q;                                   // core0 -> core1
 static critical_section_t s_tlm_cs;
 static zl_tlm_t s_tlm_shared = {};                        // core0 writes, core1 reads
@@ -161,18 +167,40 @@ static volatile uint32_t s_core1_alive_ms = 0;
 //  3. USB CONSOLE OUTPUT (never blocks in flight)
 // =====================================================================
 static uint32_t s_usb_drops = 0;
+static bool     s_usb_stalled = false;       // the host does not read: do not wait for it again
+static void pyro_service(uint32_t now);
+
+/**
+ * The CDC transmit FIFO holds 256 B, about two lines. On the ground wait for
+ * the host to take the previous ones (PARAM LIST is 34 lines); in countdown
+ * and flight never wait, a line that does not fit is dropped.
+ */
+static bool usb_room(size_t n)
+{
+    if (Serial.availableForWrite() >= (int)n) { s_usb_stalled = false; return true; }
+    if (s_usb_stalled || s_state == ZS_COUNTDOWN || zl_state_in_flight(s_state)) return false;
+    const uint32_t t0 = millis();
+    while (millis() - t0 < 20u) {
+        watchdog_update();
+        pyro_service(millis());                  // a DIAG FIRE pulse must end on time
+        if (!Serial) return false;
+        if (Serial.availableForWrite() >= (int)n) return true;
+    }
+    s_usb_stalled = true;
+    return false;
+}
 static void usb_line(const char *s)
 {
     if (!Serial) return;
     const size_t n = strlen(s);
-    if (Serial.availableForWrite() < (int)(n + 2)) { s_usb_drops++; return; }
+    if (!usb_room(n + 2)) { s_usb_drops++; return; }
     Serial.write((const uint8_t *)s, n);
     Serial.write("\r\n");
 }
 static void usb_printf(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 static void usb_printf(const char *fmt, ...)
 {
-    char b[256];
+    char b[250];                                 // with CR LF it must fit the 256 B FIFO
     va_list ap; va_start(ap, fmt);
     vsnprintf(b, sizeof b, fmt, ap);
     va_end(ap);
@@ -204,12 +232,25 @@ static bool i2c_r16(uint8_t a, uint8_t r, uint16_t *v)
     return true;
 }
 
+static bool i2c_r8(uint8_t a, uint8_t r, uint8_t *v)
+{
+    Wire1.beginTransmission(a); Wire1.write(r);
+    if (Wire1.endTransmission(false) != 0) return false;
+    if (Wire1.requestFrom((int)a, 1) != 1) return false;
+    *v = (uint8_t)Wire1.read();
+    return true;
+}
+
 // ---- PCA9685 (outputs, not servos: no active control on Zenith) ----------
-static uint8_t s_pca_cache[16];   // 0 off, 1 on, 2 buzzer PWM
+// s_pca_want is what the firmware wants, s_pca_cache what the chip was last
+// told (0xFF = unknown). After an I2C error everything is written again; the
+// outputs are switched off only if the chip itself was reset.
+static uint8_t s_pca_want[16], s_pca_cache[16];   // 0 off, 1 on
+static volatile bool s_lora_reinit = false;       // the radio was reset: core 1 sets it up again
 static bool pca_begin(void)
 {
     bool ok = i2c_w8(ADDR_PCA, 0x00, 0x10);           // MODE1: sleep
-    ok = ok && i2c_w8(ADDR_PCA, 0xFE, 3);             // PRE_SCALE 3 -> ~1.5 kHz (buzzer tone)
+    ok = ok && i2c_w8(ADDR_PCA, 0xFE, 3);             // PRE_SCALE 3 -> ~1.5 kHz (servo outputs unused)
     ok = ok && i2c_w8(ADDR_PCA, 0x01, 0x04);          // MODE2: totem pole
     ok = ok && i2c_w8(ADDR_PCA, 0xFA, 0x00);          // ALL_LED_ON  = 0
     ok = ok && i2c_w8(ADDR_PCA, 0xFB, 0x00);
@@ -217,40 +258,61 @@ static bool pca_begin(void)
     ok = ok && i2c_w8(ADDR_PCA, 0xFD, 0x10);
     ok = ok && i2c_w8(ADDR_PCA, 0x00, 0x20);          // MODE1: auto-increment, awake
     delayMicroseconds(600);
-    memset(s_pca_cache, 0, sizeof s_pca_cache);
+    memset(s_pca_cache, ok ? 0 : 0xFF, sizeof s_pca_cache);
     return ok;
 }
-static bool pca_set(uint8_t ch, uint8_t mode)
+/** Still running with our settings (auto-increment on, not asleep)? */
+static bool pca_configured(void)
+{
+    uint8_t m1;
+    return i2c_r8(ADDR_PCA, 0x00, &m1) && (m1 & 0x30) == 0x20;
+}
+static bool pca_set(uint8_t ch, uint8_t on)
 {
     if (ch > 15) return false;
-    if (s_pca_cache[ch] == mode && s_pca_ok) return true;
-    uint16_t on = 0, off = 0x1000;                    // full off
-    if (mode == 1) { on = 0x1000; off = 0; }          // full on
-    if (mode == 2) { on = 0; off = 2048; }            // 50 % at ~1.5 kHz
+    s_pca_want[ch] = on;
+    if (!s_pca_ok) return false;                      // pca_recover() writes it later
+    if (s_pca_cache[ch] == on) return true;
+    const uint16_t r_on = on ? 0x1000 : 0, r_off = on ? 0 : 0x1000;    // full on / full off
     Wire1.beginTransmission(ADDR_PCA);
     Wire1.write((uint8_t)(0x06 + 4 * ch));
-    Wire1.write((uint8_t)on); Wire1.write((uint8_t)(on >> 8));
-    Wire1.write((uint8_t)off); Wire1.write((uint8_t)(off >> 8));
-    const bool ok = Wire1.endTransmission() == 0;
-    if (ok) s_pca_cache[ch] = mode;
-    s_pca_ok = ok;
-    return ok;
+    Wire1.write((uint8_t)r_on); Wire1.write((uint8_t)(r_on >> 8));
+    Wire1.write((uint8_t)r_off); Wire1.write((uint8_t)(r_off >> 8));
+    s_pca_ok = Wire1.endTransmission() == 0;
+    s_pca_cache[ch] = s_pca_ok ? on : 0xFF;
+    return s_pca_ok;
+}
+/** After an I2C error, or when the peripherals got their power later than the Pico. */
+static void pca_recover(void)
+{
+    uint8_t m1;
+    if (!i2c_r8(ADDR_PCA, 0x00, &m1)) return;         // still not there
+    const bool kept = (m1 & 0x30) == 0x20;
+    if (!kept && !pca_begin()) return;                // it was reset: outputs were off, LoRa in reset
+    if (kept) memset(s_pca_cache, 0xFF, sizeof s_pca_cache);
+    s_pca_ok = true;
+    for (uint8_t ch = 0; ch < 16 && s_pca_ok; ch++) pca_set(ch, s_pca_want[ch]);
+    if (!kept && s_pca_ok) s_lora_reinit = true;
 }
 
 // ---- INA226 (battery, 5 mOhm, 1 mA/LSB) ------------------------------------
 static bool ina_begin(void)
 {
-    return i2c_w16(ADDR_INA, 0x00, 0x4727) &&         // avg 16, 1.1 ms, continuous
+    return i2c_w16(ADDR_INA, 0x00, 0x4527) &&         // avg 16, 1.1 ms, continuous
            i2c_w16(ADDR_INA, 0x05, 1024);             // CAL = 0.00512 / (1 mA * 5 mOhm)
 }
 static void ina_read(void)
 {
+    // CAL is lost with the chip's supply and the current then reads 0, so it is
+    // written again after every outage
+    static bool cfg = false;
+    if (!cfg && !(cfg = ina_begin())) { s_ina_ok = false; return; }
     uint16_t v, c;
     s_ina_ok = i2c_r16(ADDR_INA, 0x02, &v) && i2c_r16(ADDR_INA, 0x04, &c);
     if (s_ina_ok) {
         s_vbat_mv = (uint16_t)(((uint32_t)v * 125u) / 100u);
         s_curr_ma = (int16_t)c;
-    }
+    } else cfg = false;
 }
 
 // ---- ADS1115 (single shot, round robin, +-4.096 V, 860 SPS) ----------------
@@ -331,8 +393,8 @@ static bool flash_acquire(uint32_t timeout_ms)
 static void flash_release(void) { s_flash_pause_req = false; }
 
 // ---- parameters ---------------------------------------------------------------
-struct ParamImage { uint32_t magic; uint16_t count; uint16_t seq; float v[ZP_COUNT]; uint16_t crc; uint16_t _pad; };
 static uint16_t s_param_seq = 0;
+static bool s_param_touched = false;          // changed by the user: do not load over it
 static void params_defaults(void) { for (int i = 0; i < ZP_COUNT; i++) P[i] = ZP_TABLE[i].def; }
 static bool param_img_ok(const ParamImage &im)
 {
@@ -440,7 +502,10 @@ static void link_send(HardwareSerial &port, uint8_t type, const void *p, uint8_t
 {
     uint8_t f[ZL_FRAME_MAX];
     const uint16_t len = zl_encode(f, type, p, n);
-    if (len && port.availableForWrite() >= (int)len) port.write(f, len);
+    // SerialUART::availableForWrite() only says 0 or 1, never a byte count, so
+    // it cannot be compared with len. write() waits for the 32 B hardware FIFO:
+    // the frames to the rampa fit into it, those to the Position MCU take < 1 ms.
+    if (len) port.write(f, len);
 }
 
 static void pos_cmd(uint8_t cmd, uint8_t arg = 0, float val = 0)
@@ -500,6 +565,7 @@ static void pyro_safe_all(void)
 static void pyro_arm(bool on)
 {
     digitalWrite(PIN_ARM, on ? HIGH : LOW);
+    if (on && !s_armed) s_arm_ms = millis();
     if (s_armed != on) log_event(on ? "PYRO RAIL ARMED" : "PYRO RAIL DISARMED");
     s_armed = on;
 }
@@ -514,6 +580,15 @@ static void pyro_fire(uint8_t mask, uint32_t now)
         s_fired |= (uint8_t)(1u << i);
         s_pyro_events++;
     }
+}
+/**
+ * Is the rail really on? Off, it is fed through R28 (10k) only and every
+ * connected charge loads it with 147k: with the two charges a countdown needs
+ * it stays below 0.84 x VBAT. Switched on (Q3) it equals VBAT.
+ */
+static bool pyro_rail_live(void)
+{
+    return s_ads_ok && (float)s_ads_mv[3] / DIV_RATIO > 0.91f * (float)s_vbat_mv;
 }
 static void pyro_service(uint32_t now)
 {
@@ -533,20 +608,26 @@ static void cam_cmd(uint8_t action)
     p[3] = crc;
     s_cam.write(p, 4);
 }
+static const uint32_t CAM_BOOT_MS = 8000;    // RunCam ignores commands while it starts
+static uint32_t s_cam_on_ms = 0;
+static bool     s_cam_want = false;          // recording wanted
 static void cam_power(bool on)
 {
     if (on == s_cam_on) return;
     pca_set(PCA_CAM, on ? 1 : 0);
     s_cam_on = on;
+    s_cam_on_ms = millis();
     s_cam_rec = false;
+    s_cam_want = false;
     log_event(on ? "CAMERA ON" : "CAMERA OFF");
 }
-static void cam_record(bool rec)
+static void cam_record(bool rec) { if (s_cam_on) s_cam_want = rec; }
+static void cam_service(uint32_t now)
 {
-    if (!s_cam_on || rec == s_cam_rec) return;
-    cam_cmd(rec ? 0x03 : 0x04);
-    s_cam_rec = rec;
-    log_event(rec ? "CAMERA REC START" : "CAMERA REC STOP");
+    if (!s_cam_on || s_cam_want == s_cam_rec || (uint32_t)(now - s_cam_on_ms) < CAM_BOOT_MS) return;
+    cam_cmd(s_cam_want ? 0x03 : 0x04);
+    s_cam_rec = s_cam_want;
+    log_event(s_cam_rec ? "CAMERA REC START" : "CAMERA REC STOP");
 }
 
 static void buzzer_service(uint32_t now)
@@ -570,7 +651,7 @@ static void buzzer_service(uint32_t now)
     if (s_locate && s_state != ZS_LANDED && (now % 2000u) < 600u) on = true;
     if (zl_state_in_flight(s_state)) on = false;          // keep I2C traffic minimal in flight
     if (s_diag_buzz) on = true;
-    pca_set(PCA_BUZZER, on ? 2 : 0);
+    pca_set(PCA_BUZZER, on ? 1 : 0);      // BUZZER1 has its own 2.7 kHz oscillator: plain DC
 }
 
 static void rgb_service(uint32_t now)
@@ -679,6 +760,8 @@ static void go_idle(void)
     s_cd_active = false;
     s_commit_sent = false;
     s_abort_err = ZE_NONE;
+    s_diag_buzz = false;
+    pca_set(PCA_SERVO_PWR, 0);
     rampa_send(ZR_CMD_SAFE, -1, 0);
     set_state(ZS_IDLE);
 }
@@ -691,6 +774,7 @@ static void start_flight(uint32_t now, const char *why)
     s_cd_active = false;
     if (!s_armed && s_rbf_armable) pyro_arm(true);
     digitalWrite(PIN_SYNC, HIGH);
+    if (P[ZP_CAM_MODE] > 0.5f) cam_record(true);
     set_state(ZS_BOOST);
     log_event("LIFTOFF (%s) bw %d%d umb %d acc %.1fg", why, s_bw[0], s_bw[1], s_umb, (double)s_nav.acc_axial_g);
 }
@@ -706,7 +790,10 @@ static uint8_t do_command(uint8_t cmd, int32_t arg, uint32_t t_ref_ms)
         if (flying) return ZL_RC_REJ_FLIGHT;
         if (s_state != ZS_IDLE && s_state != ZS_READY) return ZL_RC_REJ_STATE;
         pos_cmd(ZL_PCMD_PADREF);
-        if (P[ZP_CAM_MODE] > 0.5f) cam_power(true);
+        if (P[ZP_CAM_MODE] > 0.5f) {
+            cam_power(true);
+            if (P[ZP_EXT_IGN] > 0.5f) cam_record(true);        // no countdown will start it
+        }
         s_ready_ms = now;
         s_bw_at_start = (uint8_t)((s_bw[0] ? 1 : 0) | (s_bw[1] ? 2 : 0));
         memset(&s_lift, 0, sizeof s_lift);
@@ -723,6 +810,7 @@ static uint8_t do_command(uint8_t cmd, int32_t arg, uint32_t t_ref_ms)
         s_t0_ms = t_ref_ms + (uint32_t)arg;
         s_cd_active = true;
         s_commit_sent = false;
+        s_rmp_fired = false;
         s_bat_check_ms = 0;
         s_bw_at_start = (uint8_t)((s_bw[0] ? 1 : 0) | (s_bw[1] ? 2 : 0));
         memset(&s_lift, 0, sizeof s_lift);
@@ -748,6 +836,7 @@ static uint8_t do_command(uint8_t cmd, int32_t arg, uint32_t t_ref_ms)
         if (s_state != ZS_IDLE && s_state != ZS_READY && s_state != ZS_DIAG) return ZL_RC_REJ_STATE;
         if (arg < (int32_t)ZP_TABLE[ZP_MAIN_ALT].min || arg > (int32_t)ZP_TABLE[ZP_MAIN_ALT].max) return ZL_RC_REJ_TOKEN;
         P[ZP_MAIN_ALT] = (float)arg;
+        s_param_touched = true;
         params_save();
         log_event("main_alt_m = %ld", (long)arg);
         return ZL_RC_OK;
@@ -801,12 +890,14 @@ static void countdown_step(uint32_t now)
 {
     const int32_t rem = (int32_t)(s_t0_ms - now);
     s_err = gonogo(now, false);
+    if (s_rmp.state == ZR_ST_FIRED && rampa_online(now)) s_rmp_fired = true;
 
     // ---- liftoff (before T-0 only a strong accelerometer signal counts) ----
     {
         const bool bw_broken = bw_broken_now();
         const bool after = rem <= 0 || s_rmp.state == ZR_ST_FIRED;
-        const bool umb_lost = after && !s_umb && !rampa_online(now);
+        const bool umb_lost = after && zf_umb_liftoff(!s_umb && !rampa_online(now), nav_ok(now),
+                                                      s_nav.alt, s_nav.vz, s_nav.flags);
         if (zf_liftoff(&s_lift, after ? 0 : 1, now, nav_fresh(now), s_nav.acc_axial_g, s_nav.flags,
                        after && bw_broken, umb_lost, P)) {
             start_flight(now, after ? "T0" : "EARLY");
@@ -831,6 +922,7 @@ static void countdown_step(uint32_t now)
         }
         // ---- T-arm: pyro rail -----------------------------------------------------------
         if (rem <= (int32_t)(P[ZP_CD_ARM_S] * 1000.0f) && !s_armed) pyro_arm(true);
+        if (s_armed && (uint32_t)(now - s_arm_ms) > 600u && !pyro_rail_live()) { do_abort(ZE_ARM_FAIL); return; }
         // ---- T-300 ms: commit --------------------------------------------------------------
         if (rem <= (int32_t)ZL_RMP_COMMIT_MS && !s_commit_sent) {
             rampa_send(ZR_CMD_COMMIT, rem, rocket_flags(now));
@@ -845,8 +937,20 @@ static void countdown_step(uint32_t now)
             if (rem < 100 && s_rmp.state != ZR_ST_COMMITTED && s_rmp.state != ZR_ST_FIRED) { do_abort(ZE_COMMIT_FAIL); return; }
         }
     } else {
-        // after T-0: waiting for liftoff
-        if (s_rmp.state == ZR_ST_ABORT && rampa_online(now)) { do_abort(ZE_ABORT_RAMPA); return; }
+        // after T-0: waiting for liftoff. The rampa answers only when asked, and
+        // its ABORT must be seen, so keep asking - with PING, and only from
+        // T+0.3 s: a PING that overtakes the ignition would cancel it, once the
+        // rampa has FIRED it is ignored. Never COMMIT here: a rampa that browned
+        // out while firing would answer ABORT with the motor already lit.
+        static uint32_t next = 0;
+        if (rem <= -300 && (int32_t)(now - next) >= 0) {
+            next = now + ZL_RMP_POLL_MS;
+            rampa_send(ZR_CMD_PING, -1, rocket_flags(now));
+        }
+        // An ABORT means "not fired" only if it never fired and nothing moves: a
+        // rampa that restarted during ignition must not switch the recovery off.
+        const bool moving = nav_ok(now) && (s_nav.acc_axial_g > 1.5f || s_nav.vz > 3.0f);
+        if (s_rmp.state == ZR_ST_ABORT && rampa_online(now) && !s_rmp_fired && !moving) { do_abort(ZE_ABORT_RAMPA); return; }
         if (-rem > (int32_t)(P[ZP_IGN_WAIT_S] * 1000.0f)) {
             log_event("HANGFIRE: no liftoff %.1f s after T-0", (double)(-rem) * 0.001);
             do_abort(ZE_HANGFIRE);
@@ -899,11 +1003,15 @@ static void scratch_save(uint32_t now)
     watchdog_hw->scratch[3] = (td > 0xFFFFu ? 0xFFFEu : td) | ((tm > 0xFFFFu ? 0xFFFEu : tm) << 16);
     watchdog_hw->scratch[0] = SCR_MAGIC;
 }
+static bool scratch_valid(void)
+{
+    return watchdog_caused_reboot() && watchdog_hw->scratch[0] == SCR_MAGIC &&
+           zl_state_in_flight((uint8_t)(watchdog_hw->scratch[1] & 0xFF));
+}
 static bool scratch_resume(uint32_t now)
 {
-    if (!watchdog_caused_reboot() || watchdog_hw->scratch[0] != SCR_MAGIC) return false;
+    if (!scratch_valid()) return false;
     const uint8_t st = (uint8_t)(watchdog_hw->scratch[1] & 0xFF);
-    if (!zl_state_in_flight(st)) return false;
     zf_begin(&s_fl, now - watchdog_hw->scratch[2]);
     s_fl.state = st;
     s_fl.fired = (uint8_t)((watchdog_hw->scratch[1] >> 8) & 7);
@@ -1113,14 +1221,14 @@ static void usb_command(char *line)
             if (flying || s_state == ZS_COUNTDOWN) usb_line("#ERR not now");
             else if (i < 0) usb_line("#ERR unknown parameter");
             else if (!(v >= ZP_TABLE[i].min && v <= ZP_TABLE[i].max)) usb_line("#ERR out of range");
-            else { P[i] = v; usb_printf("#OK %s=%g", ZP_TABLE[i].name, (double)v);
+            else { P[i] = v; s_param_touched = true; usb_printf("#OK %s=%g", ZP_TABLE[i].name, (double)v);
                    usb_printf("$PRM,%d,%s,%g,%g,%g,%g,%s", i, ZP_TABLE[i].name, (double)P[i], (double)ZP_TABLE[i].min,
                               (double)ZP_TABLE[i].max, (double)ZP_TABLE[i].def, ZP_TABLE[i].desc); }
         } else if (!strcmp(argv[1], "SAVE")) {
             usb_line(params_save() ? "#OK PARAM SAVE" : "#ERR save failed");
         } else if (!strcmp(argv[1], "DEFAULTS")) {
             if (flying || s_state == ZS_COUNTDOWN) usb_line("#ERR not now");
-            else { params_defaults(); usb_line("#OK defaults loaded (PARAM SAVE to keep)"); }
+            else { params_defaults(); s_param_touched = true; usb_line("#OK defaults loaded (PARAM SAVE to keep)"); }
         } else usb_line("#ERR PARAM LIST|SET n v|SAVE|DEFAULTS");
     } else if (!strcmp(c, "PREPARE"))   { usb_printf("#RC PREPARE %u", do_command(ZL_UL_PREPARE, 0, now)); }
     else if (!strcmp(c, "COUNTDOWN") && argc >= 2) {
@@ -1136,7 +1244,7 @@ static void usb_command(char *line)
     else if (!strcmp(c, "DIAG") && argc >= 2) {
         const bool on = atoi(argv[1]) != 0;
         if (on && (s_state == ZS_IDLE || s_state == ZS_ABORT)) { pyro_safe_all(); set_state(ZS_DIAG); usb_line("#OK DIAG ON"); }
-        else if (!on && s_state == ZS_DIAG) { pyro_safe_all(); force_bat(false); s_diag_buzz = false; pca_set(PCA_SERVO_PWR, 0); go_idle(); usb_line("#OK DIAG OFF"); }
+        else if (!on && s_state == ZS_DIAG) { pyro_safe_all(); go_idle(); usb_line("#OK DIAG OFF"); }
         else usb_line("#ERR DIAG only from IDLE/ABORT");
     } else if (!strcmp(c, "ARM") && argc >= 2) {
         if (!diag_allowed()) usb_line("#ERR DIAG mode required");
@@ -1212,6 +1320,21 @@ static uint32_t log_find_head(void)
     return lo;
 }
 
+/**
+ * Core 0: look for the flash, load the parameters and find the end of the log.
+ * Core 1 leaves SPI1 alone until s_flash_ok is set, so this may also run later,
+ * when the board was started from USB and the battery came after it.
+ */
+static bool flash_begin(void)
+{
+    s_flash_jedec = fl_jedec();
+    if ((s_flash_jedec >> 16) != 0xEF) return false;  // Winbond
+    if (!s_param_touched) params_load_raw();
+    s_log_head = log_find_head();
+    s_flash_ok = true;
+    return true;
+}
+
 static void core1_flash_service(void)
 {
     static uint32_t erase_addr = 0;
@@ -1227,9 +1350,11 @@ static void core1_flash_service(void)
     if (s_log_erasing) {
         if (fl_busy()) return;
         if (erase_addr >= LOG_END) { s_log_erasing = false; s_log_head = 0; return; }
-        fl_erase_cmd(0xD8, erase_addr);               // 64 kB block (params live outside)
-        erase_addr += 65536u;
-        if (erase_addr > LOG_END) erase_addr = LOG_END;
+        // 64 kB blocks, but the last one also holds the parameter sectors
+        // 4094/4095: there erase single 4 kB sectors up to LOG_END
+        const uint32_t step = (erase_addr + 65536u <= LOG_END) ? 65536u : FL_SECTOR;
+        fl_erase_cmd(step == FL_SECTOR ? 0x20 : 0xD8, erase_addr);
+        erase_addr += step;
         LogRec r; while (queue_try_remove(&s_log_q, &r)) {}
         return;
     }
@@ -1256,6 +1381,20 @@ static bool lora_in_window(uint32_t now, int32_t t_rem)
     return false;
 }
 
+static bool lora_setup(void)
+{
+    if (!LoRa.begin(ZL_LORA_FREQ_HZ)) return false;
+    LoRa.setSpreadingFactor(ZL_LORA_SF);
+    LoRa.setSignalBandwidth(ZL_LORA_BW_HZ);
+    LoRa.setCodingRate4(ZL_LORA_CR4);
+    LoRa.setPreambleLength(ZL_LORA_PREAMBLE);
+    LoRa.setSyncWord(ZL_LORA_SYNCWORD);
+    LoRa.setTxPower(ZL_LORA_TX_DBM);
+    LoRa.enableCrc();
+    LoRa.idle();
+    return true;
+}
+
 void setup1()
 {
     while (!s_core0_ready) delay(1);
@@ -1264,18 +1403,8 @@ void setup1()
     SPI.setRX(PIN_LORA_MISO);
     LoRa.setSPI(SPI);
     LoRa.setPins(PIN_LORA_CS, -1, PIN_LORA_DIO0);
-    if (LoRa.begin(ZL_LORA_FREQ_HZ)) {
-        LoRa.setSpreadingFactor(ZL_LORA_SF);
-        LoRa.setSignalBandwidth(ZL_LORA_BW_HZ);
-        LoRa.setCodingRate4(ZL_LORA_CR4);
-        LoRa.setPreambleLength(ZL_LORA_PREAMBLE);
-        LoRa.setSyncWord(ZL_LORA_SYNCWORD);
-        LoRa.setTxPower(ZL_LORA_TX_DBM);
-        LoRa.enableCrc();
-        LoRa.idle();
-        s_lora_ok = true;
-    }
-    if (s_flash_ok) s_log_head = log_find_head();
+    s_lora_reinit = false;
+    s_lora_ok = lora_setup();
 }
 
 void loop1()
@@ -1286,6 +1415,14 @@ void loop1()
     s_core1_alive_ms = now;
 
     core1_flash_service();
+    // the radio was not powered at start, or it was reset: set it up (again)
+    static uint32_t next_try = 2000;
+    if (s_lora_reinit || (!s_lora_ok && (int32_t)(now - next_try) >= 0)) {
+        next_try = now + 2000;
+        if (s_lora_reinit) { s_lora_reinit = false; delay(10); }
+        s_lora_ok = lora_setup();
+        rx_mode = false;
+    }
     if (!s_lora_ok) { delay(1); return; }
 
     const int32_t t_rem = (s_tlm_t0_rem_ref > 0) ? (int32_t)(s_tlm_t0_ms - now) : -1;
@@ -1332,7 +1469,12 @@ void loop1()
         zl_lora_seal(&t, sizeof t, ZL_TLM_MAGIC);
         if (LoRa.beginPacket()) {
             LoRa.write((const uint8_t *)&t, sizeof t);
-            LoRa.endPacket(false);
+            // Not endPacket(false): that waits for TxDone without a time limit, and
+            // a radio that dies would take the flight log down with it.
+            LoRa.endPacket(true);
+            const uint32_t t_end = ts + air + 6u;
+            while ((int32_t)(millis() - t_end) < 0) core1_flash_service();
+            LoRa.idle();
             s_lora_tx_count++;
         }
         ack_due = false;
@@ -1378,17 +1520,24 @@ void setup()
     // I2C peripherals
     Wire1.setSDA(PIN_I2C_SDA); Wire1.setSCL(PIN_I2C_SCL);
     Wire1.begin(); Wire1.setClock(400000); Wire1.setTimeout(5);
-    s_pca_ok = pca_begin();
-    s_ina_ok = ina_begin();
+    // After a watchdog reset in flight the PCA9685 has kept its outputs: take the
+    // camera over as it is instead of switching it off.
+    uint8_t cam = 0;
+    if (scratch_valid() && pca_configured() && i2c_r8(ADDR_PCA, 0x06 + 4 * PCA_CAM + 1, &cam)) {
+        memset(s_pca_cache, 0xFF, sizeof s_pca_cache);
+        s_pca_ok = true;
+        s_cam_on = s_cam_rec = s_cam_want = (cam & 0x10) != 0;
+        s_pca_want[PCA_CAM] = s_cam_on ? 1 : 0;
+        for (uint8_t ch = 0; ch < 16; ch++) pca_set(ch, s_pca_want[ch]);
+    } else s_pca_ok = pca_begin();
+    ina_read();
     // LoRa reset pulse through the PCA9685 (LED8 low = reset), then release
     pca_set(PCA_LORA_RST, 0); delay(2); pca_set(PCA_LORA_RST, 1); delay(10);
 
     // flash + parameters (core 1 is not running its loop yet)
     SPI1.setSCK(PIN_FL_SCK); SPI1.setTX(PIN_FL_MOSI); SPI1.setRX(PIN_FL_MISO);
     SPI1.begin();
-    s_flash_jedec = fl_jedec();
-    s_flash_ok = (s_flash_jedec >> 16) == 0xEF;       // Winbond
-    if (s_flash_ok) params_load_raw();
+    flash_begin();
 
     read_discretes();
     const uint32_t now = millis();
@@ -1422,7 +1571,12 @@ void loop()
     // ---- I2C sensors (ADS every pass, INA 20 Hz) ------------------------------------
     static uint32_t t_ina = 0;
     ads_poll();
-    if ((int32_t)(now - t_ina) >= 0) { t_ina = now + 50; ina_read(); if (!s_pca_ok) s_pca_ok = pca_begin(); }
+    if ((int32_t)(now - t_ina) >= 0) { t_ina = now + 50; ina_read(); if (!s_pca_ok) pca_recover(); }
+    static uint32_t t_fl = 0;
+    if (!s_flash_ok && (s_state == ZS_BOOT || s_state == ZS_IDLE || s_state == ZS_DIAG) && (int32_t)(now - t_fl) >= 0) {
+        t_fl = now + 1000;
+        if (flash_begin()) log_event("FLASH found late, params seq %u", s_param_seq);
+    }
     read_discretes();
     link_poll(now);
 
@@ -1490,6 +1644,7 @@ void loop()
         link_send(Serial1, ZL_PKT_MST_STATE, &ms, sizeof ms);
     }
     static float last_decl = -999;
+    if (!nav_fresh(now)) last_decl = -999;           // the Position MCU may have restarted: tell it again
     if (P[ZP_DECL_DEG] != last_decl && nav_fresh(now)) { last_decl = P[ZP_DECL_DEG]; pos_cmd(ZL_PCMD_MAG_DECL, 0, last_decl); }
 
     // ---- telemetry snapshot, log, scratch --------------------------------------------------
@@ -1501,6 +1656,7 @@ void loop()
     if ((int32_t)(now - t_scr) >= 0) { t_scr = now + 100; scratch_save(now); }
 
     // ---- annunciators & console -------------------------------------------------------------
+    cam_service(now);
     buzzer_service(now);
     rgb_service(now);
     usb_poll(now);

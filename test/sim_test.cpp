@@ -4,7 +4,8 @@
 //  (zenith_flight.h), with a barometer that lies in the transonic band,
 //  during the burn and at every ejection, and a GPS that drops out above
 //  4 g. Scenarios: nominal, drogue failure, main failure, navigation link
-//  lost, no GPS, extreme transonic baro error, pad vibration.
+//  lost or interrupted, IMU or barometer lost in flight, no GPS, extreme
+//  transonic baro error, pad vibration.
 //
 //      make -C test        (or:  g++ -std=c++17 -O2 -I../firmware/common sim_test.cpp)
 // =====================================================================
@@ -26,6 +27,9 @@ struct Scenario {
     bool main_fails = false;
     bool nav_lost = false;        // Position link dies at t_nav_lost
     float t_nav_lost = 10.0f;
+    float gap_from = -1, gap_len = 0;   // link silent for a moment (T+ s, s)
+    float t_imu_lost = -1;        // IMU stops at this T+
+    float t_baro_lost = -1;       // barometer stops at this T+
     bool no_gps = false;
     float transonic_err_m = 120;  // baro error in the 0.75..1.3 Mach band
     float main_alt = 300;
@@ -98,6 +102,8 @@ static Result run(const Scenario &sc, bool verbose)
     bool landed_logged = false;
     float baro_spike_until = -1;
     float last_gps_t = 0;
+    float lost_until = -1;              // GPS outage; per run, a static would leak into the next scenario
+    uint32_t next_idle = 0;
 
     const float t_end = t_pad + 900.0f;
     for (float t = 0; t < t_end; t += dt) {
@@ -147,7 +153,13 @@ static Result run(const Scenario &sc, bool verbose)
             am[i] = fb[i] + acc_bias[i] + 0.01f * N(rng);
             gm[i] = wb[i] + gyro_bias[i] + 0.05f * N(rng);
         }
-        zn_imu(&nav, am, gm, dt, now);
+        const bool imu_dead = sc.t_imu_lost >= 0 && launched && tf > sc.t_imu_lost;
+        const bool baro_dead = sc.t_baro_lost >= 0 && launched && tf > sc.t_baro_lost;
+        if (!imu_dead) zn_imu(&nav, am, gm, dt, now);
+        else {                                          // as the Position sketch does it
+            zn_imu_lost(&nav);
+            if (nav.mode == ZN_MODE_BARO_ONLY && now >= next_idle) { next_idle = now + 10; zn_imu_idle(&nav, 0.01f, now); }
+        }
 
         // magnetometer 100 Hz
         if ((int)(t * 960) % 10 == 0) {
@@ -165,7 +177,7 @@ static Result run(const Scenario &sc, bool verbose)
             const double h = z + err;
             const float p0 = 98000.0f;
             const float p = p0 * powf(1.0f - (float)h / 44330.77f, 1.0f / 0.190263f);
-            zn_baro(&nav, p, 22.0f, now);
+            zn_baro(&nav, baro_dead ? 0.0f : p, 22.0f, now);
             if (launched && !(sp / 340.0f > 0.75f && sp / 340.0f < 1.3f) && tf > t_burn + 1 && have_nav) {
                 const float e = fabsf(navout.alt - (float)z);
                 if (e > r.max_err_alt_subsonic && chute == 0) r.max_err_alt_subsonic = e;
@@ -174,7 +186,6 @@ static Result run(const Scenario &sc, bool verbose)
         // GPS 5 Hz, lost above 4 g, 3 s re-acquisition
         if (!sc.no_gps && t - last_gps_t >= 0.2f) {
             last_gps_t = t;
-            static float lost_until = -1;
             if (fabsf((float)a) / ZN_G0 + 1 > 4.0f) lost_until = t + 3.0f;
             zn_gps_t g{};
             g.valid = 1; g.fix_ok = 1; g.fix_type = 3; g.sats = 12;
@@ -189,9 +200,10 @@ static Result run(const Scenario &sc, bool verbose)
 
         // ---------------- Position -> Master at 100 Hz --------------------------
         bool link_alive = !(sc.nav_lost && launched && tf > sc.t_nav_lost);
+        if (launched && sc.gap_from >= 0 && tf > sc.gap_from && tf < sc.gap_from + sc.gap_len) link_alive = false;
         if (now - last_nav_ms >= 10) {
             last_nav_ms = now;
-            if (link_alive) { zn_output(&nav, &navout, 1, 1); have_nav = true; }
+            if (link_alive) { zn_output(&nav, &navout, !imu_dead, 1); have_nav = true; }
             // Master state back to Position
             uint8_t mflags = 0;
             if (state >= ZS_BOOST && state <= ZS_LANDED) mflags |= ZL_MST_LAUNCHED;
@@ -294,6 +306,26 @@ int main()
     printf("== -300 m transonic baro error (reads LOW: must not fake an apogee)\n");
     { Scenario s; s.transonic_err_m = -300; s.seed = 3; Result r = run(s, false); report(s, r);
       CHECK(r.t_drogue >= r.t_apo_true - 0.5f, "no premature drogue (%.2f vs %.2f)", r.t_drogue, r.t_apo_true); }
+
+    printf("== IMU lost at T+8 s (coast, subsonic): barometer alone\n");
+    { Scenario s; s.t_imu_lost = 8; Result r = run(s, true); report(s, r);
+      CHECK(r.t_drogue >= r.t_apo_true - 0.5f && r.t_drogue <= r.t_apo_true + 3.0f, "drogue near apogee (%.2f vs %.2f)", r.t_drogue, r.t_apo_true);
+      CHECK(fabsf(r.alt_main_true - 300) < 60, "main at 300 m (%.0f)", r.alt_main_true); }
+
+    printf("== barometer lost at T+8 s: inertial + GPS\n");
+    { Scenario s; s.t_baro_lost = 8; Result r = run(s, true); report(s, r);
+      CHECK(r.t_drogue >= r.t_apo_true - 1.0f && r.t_drogue <= r.t_apo_true + 4.0f, "drogue near apogee (%.2f vs %.2f)", r.t_drogue, r.t_apo_true);
+      CHECK(r.alt_main_true > 200 && r.alt_main_true < 500, "main at a usable altitude (%.0f)", r.alt_main_true); }
+
+    printf("== link silent for 0.3 s at T+125 s (main backup timer already elapsed)\n");
+    { Scenario s; s.gap_from = 125; s.gap_len = 0.3f; Result r = run(s, false); report(s, r);
+      CHECK(r.why_m == ZF_WHY_MAIN_ALT && fabsf(r.alt_main_true - 300) < 40, "main still at 300 m (%.0f)", r.alt_main_true); }
+
+    printf("== umbilical lost after T-0\n");
+    CHECK(!zf_umb_liftoff(1, 1, 0.2f, 0.1f, 0), "rampa brown-out with the rocket on the pad is no liftoff");
+    CHECK(zf_umb_liftoff(1, 1, 1.0f, 8.0f, 0), "umbilical lost + climbing is liftoff");
+    CHECK(zf_umb_liftoff(1, 0, 0, 0, 0), "umbilical lost without navigation is liftoff");
+    CHECK(!zf_umb_liftoff(0, 1, 50, 50, ZL_NAV_LIFTOFF), "umbilical connected is no umbilical liftoff");
 
     printf("\n%s (%d failures)\n", g_fail ? "SIM TEST FAILED" : "SIM TEST PASSED", g_fail);
     return g_fail ? 1 : 0;

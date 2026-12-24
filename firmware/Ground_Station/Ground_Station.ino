@@ -231,6 +231,9 @@ void setup()
     SPI1.begin();
     LoRa.setSPI(SPI1);
     LoRa.setPins(LORA_CS, LORA_RST, LORA_DIO0);
+    // Random start: the rocket drops a command whose seq repeats the last one it
+    // handled, so a station that restarted must not count from 1 again.
+    s_seq = (uint8_t)(rp2040.hwrand32() & 0xFFu);
     bool ok = LoRa.begin(ZL_LORA_FREQ_HZ);
     if (ok) {
         LoRa.setSpreadingFactor(ZL_LORA_SF);

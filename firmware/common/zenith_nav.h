@@ -174,11 +174,26 @@ static inline void zn_axis_vec(uint8_t code, float v[3])
     v[i] = ((code - 1) % 2) ? -1.0f : 1.0f;
 }
 
-/** Standard atmosphere altitude difference from pressure ratio, m. */
-static inline float zn_baro_alt(float p, float p0)
+/** Pad air temperature in K, ISA 15 C when the reading is not plausible (-40..+60 C). */
+static inline float zn_pad_temp_k(float t_k)
+{
+    return (t_k > 233.15f && t_k < 333.15f) ? t_k : 288.15f;
+}
+
+/**
+ * Altitude above the pad from the pressure ratio, m:
+ *     h = (T_pad / L) * (1 - (p / p0)^(R L / g M)),   L = 6.5 K/km.
+ * The ratio cancels a constant pressure offset of the sensor; the
+ * TEMPERATURE does NOT cancel: the height per hPa scales with the absolute
+ * temperature of the air column, 5 % per 15 K. The ISA constant 44330 m
+ * (= 288.15 K / L) used for every day put a 3 km apogee +-150 m and the
+ * 300 m main +-15 m off per 15 C away from 15 C. t0_k is the BMP580
+ * temperature averaged on the pad together with p0.
+ */
+static inline float zn_baro_alt(float p, float p0, float t0_k)
 {
     if (!(p > 100.0f) || !(p0 > 100.0f)) return 0.0f;
-    return 44330.77f * (1.0f - powf(p / p0, 0.190263f));
+    return zn_pad_temp_k(t0_k) / 0.0065f * (1.0f - powf(p / p0, 0.190263f));
 }
 
 // =====================================================================
@@ -295,14 +310,18 @@ static inline void zn_level(zn_t *n)
     n->att_ok = 1;
 }
 
+/** Pad pressure and temperature (the barometric zero and scale) from the running averages. */
+static inline void zn_take_pad_avg(zn_t *n)
+{
+    n->p0 = n->p_acc_sum / (float)n->p_acc_n;
+    n->t0_k = zn_pad_temp_k(n->t_acc_sum / (float)n->p_acc_n + 273.15f);
+    n->pad_ref = 1;
+}
+
 /** Capture pad reference (pressure, temperature, GPS origin) from what was averaged. */
 static inline void zn_padref(zn_t *n)
 {
-    if (n->p_acc_n >= 10) {
-        n->p0 = n->p_acc_sum / (float)n->p_acc_n;
-        n->t0_k = n->t_acc_sum / (float)n->p_acc_n + 273.15f;
-        n->pad_ref = 1;
-    }
+    if (n->p_acc_n >= 10) zn_take_pad_avg(n);
     n->p_acc_sum = n->t_acc_sum = 0; n->p_acc_n = 0;
     n->have_org = 0;                 // next good fix becomes the origin
     n->baro_max = 0; n->med_n = 0;
@@ -331,17 +350,38 @@ static inline void zn_back_to_pad(zn_t *n)
 {
     n->mode = ZN_MODE_PAD;
     n->liftoff = n->burnout = n->apo_kf = n->apo_baro = 0;
+    // half-run timers too: a stale start time would let the next flight latch
+    // burnout / apogee from a single sample
+    n->lift_t0 = n->burn_t0 = n->apo_t0 = 0;
     n->max_alt = 0;
 }
 
-/** Restart in flight (watchdog) without a pad reference: baro-only. */
-static inline void zn_start_in_flight(zn_t *n, float p0_guess, float t_flight_s)
+/**
+ * Restart in flight (watchdog) without a pad reference: baro-only.
+ * p0_guess / t0_k_guess: the pad pressure and temperature saved before the
+ * reset (0 = unknown; the temperature then falls back to ISA 15 C).
+ */
+static inline void zn_start_in_flight(zn_t *n, float p0_guess, float t0_k_guess, float t_flight_s)
 {
     n->mode = ZN_MODE_BARO_ONLY;
     n->liftoff = 1; n->burnout = (t_flight_s > 6.0f);
     n->p0 = p0_guess; n->pad_ref = (p0_guess > 1000.0f);
+    n->t0_k = zn_pad_temp_k(t0_k_guess);
     n->baro_max = -1e9f;
     zkf_reset(&n->kz, 0, 0, 50.0f, 50.0f, 0.1f);
+}
+
+/**
+ * The IMU stopped delivering samples. In flight the filter goes on with the
+ * barometer alone (the caller then ticks it with zn_imu_idle()); on the pad
+ * nothing is done here, zn_output() reports the solution as not valid.
+ */
+static inline void zn_imu_lost(zn_t *n)
+{
+    if (n->mode != ZN_MODE_FLIGHT) return;
+    n->mode = ZN_MODE_BARO_ONLY;
+    // altitude and speed were good a moment ago: keep them, open the sigmas
+    zkf_reset(&n->kz, n->kz.x[0], n->kz.x[1], 10.0f, 15.0f, 0.1f);
 }
 
 // ---------------------------------------------------------------- IMU
@@ -472,6 +512,8 @@ static inline void zn_imu(zn_t *n, const float a_g[3], const float g_dps[3], flo
 
     if (n->liftoff && !n->burnout) {
         const int dec = (n->mode == ZN_MODE_BARO_ONLY) ? 0 : (n->acc_axial_g < -0.05f);
+        // without an IMU the burn can only be timed
+        if (n->mode == ZN_MODE_BARO_ONLY && (uint32_t)(now - n->t_liftoff_ms) > 6000u) { n->burnout = 1; n->t_burnout_ms = now; }
         if (dec) {
             if (!n->burn_t0) n->burn_t0 = now ? now : 1;
             if ((uint32_t)(now - n->burn_t0) >= 100u) { n->burnout = 1; n->t_burnout_ms = now; }
@@ -487,6 +529,14 @@ static inline void zn_imu(zn_t *n, const float a_g[3], const float g_dps[3], flo
     // transonic flag with hysteresis
     if (n->mach > n->cfg.mach_distrust) n->transonic = 1;
     else if (n->mach < n->cfg.mach_retrust) n->transonic = 0;
+}
+
+/** Time step without an IMU (BARO_ONLY): 1 g along the nose, no rotation. */
+static inline void zn_imu_idle(zn_t *n, float dt, uint32_t now)
+{
+    float a[3]; zn_axis_vec(n->nose_axis, a);
+    const float g[3] = { n->gbias[0], n->gbias[1], n->gbias[2] };
+    zn_imu(n, a, g, dt, now);
 }
 
 static inline void zn_mag(zn_t *n, const float m[3])
@@ -522,7 +572,12 @@ static inline float zn_median5(const float *b, uint8_t cnt)
 
 static inline void zn_baro(zn_t *n, float p_pa, float t_c, uint32_t now)
 {
-    if (!(p_pa > 1000.0f && p_pa < 130000.0f)) { n->baro_ok = 0; return; }
+    if (!(p_pa > 1000.0f && p_pa < 130000.0f)) {
+        // one bad I2C read is not a dead barometer; 200 ms of them are. Then it
+        // is not trusted either, so GPS height takes over (zn_gps).
+        if ((uint32_t)(now - n->last_baro_ms) > 200u) { n->baro_ok = 0; n->baro_trust = 0; }
+        return;
+    }
     n->baro_ok = 1;
     n->last_baro_ms = now;
     if (n->mode == ZN_MODE_PAD || n->mode == ZN_MODE_INIT) {
@@ -532,14 +587,10 @@ static inline void zn_baro(zn_t *n, float p_pa, float t_c, uint32_t now)
             n->p_acc_sum += p_pa - n->p_acc_sum / (float)n->p_acc_n;
             n->t_acc_sum += t_c - n->t_acc_sum / (float)n->p_acc_n;
         }
-        if (!n->pad_ref && n->p_acc_n >= 50) {    // provisional reference
-            n->p0 = n->p_acc_sum / (float)n->p_acc_n;
-            n->t0_k = n->t_acc_sum / (float)n->p_acc_n + 273.15f;
-            n->pad_ref = 1;
-        }
+        if (!n->pad_ref && n->p_acc_n >= 50) zn_take_pad_avg(n);   // provisional reference
     }
     if (!n->pad_ref) return;
-    const float h = zn_baro_alt(p_pa, n->p0);
+    const float h = zn_baro_alt(p_pa, n->p0, n->t0_k);
     n->baro_alt = h;
 
     // ---- trust decision --------------------------------------------------------
@@ -652,7 +703,12 @@ static inline void zn_output(zn_t *n, zl_nav_t *o, int imu_ok, int mag_present)
     o->qw = n->q[0]; o->qx = n->q[1]; o->qy = n->q[2]; o->qz = n->q[3];
     o->max_alt = n->max_alt;
     uint16_t f = 0;
-    const int valid = imu_ok && n->pad_ref && n->baro_ok &&
+    // On the pad everything must work. In flight one of the two is enough:
+    // barometer alone (BARO_ONLY), or inertial + GPS while sig_alt stays small.
+    const int src = (n->mode == ZN_MODE_BARO_ONLY) ? n->baro_ok
+                  : (n->mode == ZN_MODE_FLIGHT)    ? imu_ok
+                                                   : (imu_ok && n->baro_ok);
+    const int valid = src && n->pad_ref &&
                       (n->mode == ZN_MODE_PAD || n->mode == ZN_MODE_FLIGHT || n->mode == ZN_MODE_BARO_ONLY) &&
                       o->sig_alt < 30.0f && (o->alt == o->alt);
     if (valid) f |= ZL_NAV_VALID;

@@ -2,7 +2,7 @@
 """
 Zenith — DIAGNOSTIC CONSOLE (flight computer on a USB cable)
 
-Plug the Zenith's MASTER MCU (Raspberry Pi Pico 2, U15) into the laptop and
+Plug the Zenith's MASTER MCU (Raspberry Pi Pico 2, "M" on the board) into the laptop and
 this window shows the state of the whole vehicle, laid out like the Daidalos
 diagnostic console (Daidalos_Landing_Rocket_Code, Ariadna_V2/Diagnostics):
 

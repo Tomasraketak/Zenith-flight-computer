@@ -61,4 +61,6 @@ bit6 lišta zapnuta.
 Stanice drží jeden příkaz; odešle ho v nejbližším RX okně odesílatele (raketa, nebo
 rampa když raketa nevysílá), ABORT a COUNTDOWN dvakrát v témž okně, a čeká na potvrzení
 v `last_ul_seq/last_ul_rc` další telemetrie. Bez potvrzení to zkusí v dalších oknech
-(max. 3). Raketa duplicitní `seq` ignoruje, opakování je tedy bezpečné.
+(max. 3). Raketa ignoruje kopii se stejným `seq`, příkazem **i** argumentem jako poslední
+provedený příkaz, opakování je tedy bezpečné; jiný příkaz se stejným `seq` (např. po restartu
+stanice) se provede. Stanice začíná `seq` po zapnutí náhodným číslem.

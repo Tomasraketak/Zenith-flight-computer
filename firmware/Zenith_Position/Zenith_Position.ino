@@ -1,5 +1,6 @@
 // =====================================================================
-//  ZENITH v2.4 — POSITION MCU (U16, Seeed XIAO RP2350)
+//  ZENITH — POSITION MCU ("POS" on the board, U16 in older netlists,
+//  Seeed XIAO RP2350)
 //
 //  "Where am I?" — and nothing else. Owns every navigation sensor, runs the
 //  estimator (zenith_nav.h) and streams the solution to the Master.
@@ -8,7 +9,7 @@
 //  Needs : Voltino_TriSense_V2 (github.com/Tomasraketak/VoltinoTrisenseV2),
 //          Adafruit NeoPixel
 //
-//  Pinout (zenith_netlist_v2_4.txt, BLOCK 7/8/10 — see docs/PINOUT.md):
+//  Pinout (production netlist 2026-12-24 — see docs/PINOUT.md):
 //    LSM6DSV32X   SPI0  SCK GP2  MOSI GP3  MISO GP4  CS GP5   INT1 GP27
 //    LSM6DSV320X  SPI1  SCK GP10 MOSI GP11 MISO GP12 CS GP9   INT1 GP28
 //    BMP580 0x46 + MMC5983MA 0x30   I2C1 SDA GP6 SCL GP7      BARO_INT GP26
@@ -71,6 +72,12 @@ static float    s_peak_g = 0;
 static float    s_pressure = 0, s_baro_t = 0;
 static uint8_t  s_reset_reason = 0;
 static volatile bool s_core0_ready = false;
+static uint32_t s_imu_ms = 0;            // last IMU sample
+static bool     s_imu_stalled = false;
+static bool     s_bmp_ok = false;        // BMP580 answers (also without the IMUs)
+
+/** Age of a time stamp taken on the other core: never negative. */
+static inline uint32_t age_ms(uint32_t now, uint32_t t) { const int32_t d = (int32_t)(now - t); return d > 0 ? (uint32_t)d : 0u; }
 
 // watchdog scratch: survive a reset in flight
 static const uint32_t SCR_MAGIC = 0x5A4E5031u;   // "ZNP1"
@@ -226,7 +233,10 @@ static void link_send(uint8_t type, const void *p, uint8_t n)
 {
     uint8_t f[ZL_FRAME_MAX];
     const uint16_t len = zl_encode(f, type, p, n);
-    if (len && Serial1.availableForWrite() >= (int)len) Serial1.write(f, len);
+    // SerialUART::availableForWrite() only says 0 or 1, never a byte count, so
+    // it cannot be compared with len. write() waits for the 32 B hardware FIFO:
+    // at 921600 Bd that is under 1 ms for the longest frame.
+    if (len) Serial1.write(f, len);
 }
 
 static void handle_cmd(const zl_pos_cmd_t &c)
@@ -236,7 +246,9 @@ static void handle_cmd(const zl_pos_cmd_t &c)
         if (s_nav.mode == ZN_MODE_PAD) {
             zn_padref(&s_nav);
             uint32_t b; memcpy(&b, &s_nav.p0, 4);
-            watchdog_hw->scratch[1] = b;   // remember for a reset in flight
+            watchdog_hw->scratch[1] = b;   // remember for a reset in flight:
+            memcpy(&b, &s_nav.t0_k, 4);    // pad pressure and temperature
+            watchdog_hw->scratch[2] = b;
             watchdog_hw->scratch[0] = SCR_MAGIC;
         }
         break;
@@ -281,6 +293,37 @@ static void link_poll(uint32_t now)
     }
 }
 
+/**
+ * Sensors that failed on the ground: the board may have been started from USB
+ * alone (3V3_NAV comes only with the battery or the rampa), or an IMU has
+ * stopped. Starting them again takes longer than the watchdog allows, so once
+ * the barometer answers the MCU restarts itself, at most 5 times in a row
+ * (scratch[3]; a good second clears it). Never in countdown or in flight.
+ */
+static void sensor_recovery(uint32_t now)
+{
+    static uint32_t next = 0, t_bad = 0, t_good = 0;
+    if (s_imu_ok && !s_imu_stalled) {
+        t_bad = 0;
+        if (!t_good) t_good = now ? now : 1;
+        if (now - t_good > 1000u) watchdog_hw->scratch[3] = 0;
+        return;
+    }
+    t_good = 0;
+    if (!t_bad) t_bad = now ? now : 1;
+    const bool fresh = s_mst_rx_ms && now - s_mst_rx_ms < 1000u;
+    const bool ground = digitalRead(PIN_XIAO_SYNC) == LOW && s_nav.mode != ZN_MODE_FLIGHT && s_nav.mode != ZN_MODE_BARO_ONLY &&
+                        (!fresh || s_mst.state == ZS_BOOT || s_mst.state == ZS_IDLE || s_mst.state == ZS_ABORT || s_mst.state == ZS_DIAG);
+    if (!ground || now - t_bad < 2000u || (int32_t)(now - next) < 0) return;
+    next = now + 1000;
+    if (watchdog_hw->scratch[3] >= 5u) return;
+    Wire1.beginTransmission(BMP580_PRIMARY_I2C_ADDR);
+    if (Wire1.endTransmission() != 0) return;             // still no 3V3_NAV
+    watchdog_hw->scratch[3] = watchdog_hw->scratch[3] + 1u;
+    watchdog_enable(1, true);
+    while (1) {}
+}
+
 // =====================================================================
 //  LED
 // =====================================================================
@@ -291,7 +334,7 @@ static void led_update(uint32_t now)
     next = now + 50;
     uint32_t c;
     const bool blink = (now % 1000u) < 500u;
-    if (!s_imu_ok || !s_baro_ok)            c = blink ? 0xFF0000 : 0;              // sensor failure
+    if (!s_imu_ok || s_imu_stalled || !s_baro_ok) c = blink ? 0xFF0000 : 0;              // sensor failure
     else if (s_nav.mode == ZN_MODE_INIT)    c = 0x0000FF;                          // calibrating
     else if (s_nav.mode == ZN_MODE_FLIGHT)  c = (now % 200u) < 60u ? 0xFFFFFF : 0; // flying
     else if (s_nav.mode == ZN_MODE_BARO_ONLY) c = blink ? 0xFF00FF : 0;
@@ -334,7 +377,11 @@ void setup()
     cfg.highGRange = HGFS_320G;
     cfg.baroOdr    = BMP580_ODR_240Hz;
     cfg.magOdr     = MMC_ODR_100HZ;
-    s_imu_ok = beginZenith(s_sens, cfg);
+    for (int i = 0; i < 3 && !s_imu_ok; i++) {      // a slow supply or a bus glitch: try again
+        if (i) delay(50);
+        s_imu_ok = beginZenith(s_sens, cfg);
+    }
+    s_bmp_ok = s_imu_ok || s_sens.bmp.begin(BMP580_PRIMARY_I2C_ADDR, Wire1);
     s_hg_ok  = s_sens.hasHighG();
     s_baro_ok = s_imu_ok && s_sens.baroConfigValid();
     s_mag_ok = s_imu_ok;
@@ -344,12 +391,16 @@ void setup()
     // Reset in flight? (watchdog reboot + Master's sync line high)
     delay(20);
     if (digitalRead(PIN_XIAO_SYNC) == HIGH) {
-        float p0 = 0;
-        if (watchdog_hw->scratch[0] == SCR_MAGIC) { uint32_t b = watchdog_hw->scratch[1]; memcpy(&p0, &b, 4); }
-        zn_start_in_flight(&s_nav, p0, 10.0f);
+        float p0 = 0, t0_k = 0;
+        if (watchdog_hw->scratch[0] == SCR_MAGIC) {
+            uint32_t b = watchdog_hw->scratch[1]; memcpy(&p0, &b, 4);
+            b = watchdog_hw->scratch[2];          memcpy(&t0_k, &b, 4);
+        }
+        zn_start_in_flight(&s_nav, p0, t0_k, 10.0f);
     }
 
     s_core0_ready = true;
+    s_imu_ms = millis();
     watchdog_enable(WDT_MS, true);
 }
 
@@ -367,6 +418,7 @@ void loop()
         while (guard-- > 0 && s_sens.imu.readSample(smp)) {
             zn_imu(&s_nav, smp.a, smp.g, s_imu_dt, millis());
             s_imu_count++;
+            s_imu_ms = millis();
             memcpy(s_last_a, smp.a, sizeof s_last_a);
             memcpy(s_last_g, smp.g, sizeof s_last_g);
             float hw = smp.highGWeight[0];
@@ -378,17 +430,29 @@ void loop()
         }
         link_poll(now);
     }
+    // ---- no IMU (any more): on the pad the solution turns invalid, in flight
+    //      the barometer carries on alone
+    s_imu_stalled = s_imu_ok && age_ms(now, s_imu_ms) > 200u;
+    if (!s_imu_ok || s_imu_stalled) {
+        static uint32_t next_idle = 0;
+        zn_imu_lost(&s_nav);
+        if (s_nav.mode == ZN_MODE_BARO_ONLY && (int32_t)(now - next_idle) >= 0) {
+            next_idle = now + 10;
+            zn_imu_idle(&s_nav, 0.01f, now);
+        }
+    }
+    sensor_recovery(now);
 
     // ---- barometer + magnetometer, 100 Hz ---------------------------------
     static uint32_t next_baro = 0;
     if ((int32_t)(now - next_baro) >= 0) {
         next_baro = now + 10;
-        if (s_imu_ok) {
+        if (s_bmp_ok) {
             s_pressure = s_sens.bmp.readPressure();
             s_baro_t   = s_sens.bmp.readTemperature();
             s_baro_ok  = s_pressure > 1000.0f && s_pressure < 130000.0f;
             zn_baro(&s_nav, s_pressure, s_baro_t, now);
-            if (s_sens.mag.readData()) {
+            if (s_imu_ok && s_sens.mag.readData()) {
                 s_last_m[0] = s_sens.mag.x; s_last_m[1] = s_sens.mag.y; s_last_m[2] = s_sens.mag.z;
                 zn_mag(&s_nav, s_last_m);
             }
@@ -403,7 +467,7 @@ void loop()
     critical_section_exit(&s_gps_cs);
     if (g.rx_ms != last_fix_ms) {
         last_fix_ms = g.rx_ms;
-        zn_gps(&s_nav, &g.fix, (float)(uint32_t)(now - g.rx_ms) * 0.001f + 0.05f, now);
+        zn_gps(&s_nav, &g.fix, (float)age_ms(now, g.rx_ms) * 0.001f + 0.05f, now);   // stamped by core 1, may be newer than now
     }
 
     // ---- Master state (and the hard sync line) -----------------------------
@@ -420,7 +484,7 @@ void loop()
     if ((int32_t)(now - next_nav) >= 0) {
         next_nav = now + 10;
         zl_nav_t o;
-        zn_output(&s_nav, &o, s_imu_ok, s_mag_ok);
+        zn_output(&s_nav, &o, s_imu_ok && !s_imu_stalled, s_mag_ok);
         link_send(ZL_PKT_NAV, &o, sizeof o);
     }
     if ((int32_t)(now - next_hz) >= 0) {
@@ -446,11 +510,11 @@ void loop()
         s_imu_lost = s_imu_ok ? s_sens.imu.getLostPacketCount() : 0;
         s.imu_lost = s_imu_lost;
         uint16_t sf = 0;
-        if (s_imu_ok) sf |= ZL_SENS_IMU32;
+        if (s_imu_ok && !s_imu_stalled) sf |= ZL_SENS_IMU32;
         if (s_hg_ok) sf |= ZL_SENS_IMU320;
         if (s_baro_ok) sf |= ZL_SENS_BARO;
         if (s_mag_ok && s_nav.mag_ok) sf |= ZL_SENS_MAG;
-        if (g.last_ubx_ms && (uint32_t)(now - g.last_ubx_ms) < 2000u) sf |= ZL_SENS_GPS;
+        if (g.last_ubx_ms && age_ms(now, g.last_ubx_ms) < 2000u) sf |= ZL_SENS_GPS;
         if (g.cfg_ack) sf |= ZL_SENS_GPS_CFG;
         s.sensors = sf;
         s.imu_hz = (uint16_t)s_imu_hz;

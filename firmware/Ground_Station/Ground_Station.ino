@@ -66,7 +66,7 @@ struct Pending {
     uint32_t win_ms;      // window the copies went into
 };
 static Pending  s_ul = {};
-static uint8_t  s_seq = 0;
+static uint8_t  s_seq = 0;      // random start in setup(): a restart must not reuse the last seq
 
 // snapshot for the display core
 struct Disp { zl_tlm_t t; zl_rampa_beacon_t b; uint32_t t_age, b_age; int rssi; float snr; bool pend; uint8_t pcmd; uint32_t rx_ok; int32_t win_in; };
@@ -227,6 +227,10 @@ void setup()
 {
     Serial.begin(115200);
     critical_section_init(&s_cs);
+    // Start the uplink seq at a random value: counting from 1 after every
+    // restart re-used the seq of the rocket's last command (the rocket now
+    // also compares cmd + arg, this makes the collision rare in the first place).
+    s_seq = (uint8_t)rp2040.hwrand32();
     SPI1.setRX(LORA_MISO); SPI1.setTX(LORA_MOSI); SPI1.setSCK(LORA_SCK);
     SPI1.begin();
     LoRa.setSPI(SPI1);

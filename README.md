@@ -43,7 +43,7 @@ log: `%LOCALAPPDATA%\Zenith\launch.log`.
 
 | Část | Kde | HW |
 |---|---|---|
-| Master MCU | [`firmware/Zenith_Master`](firmware/Zenith_Master) | Zenith „M“ – Raspberry Pi Pico 2 |
+| Master MCU | [`firmware/Zenith_Master`](firmware/Zenith_Master) | Zenith „M“ – Raspberry Pi Pico 2 W (v IDE zvol Pico 2) |
 | Position MCU | [`firmware/Zenith_Position`](firmware/Zenith_Position) | Zenith „POS“ – Seeed XIAO RP2350 |
 | **Pozemní stanice (aktuální)** | repo [GroundStation](https://github.com/Tomasraketak/GroundStation) — jeden firmware pro Zenith i Daidalos | Pico 2 W |
 | Pozemní stanice (starší, jen Zenith) | [`firmware/Ground_Station`](firmware/Ground_Station) | deska pozemní stanice Daidalosu (Pico 2 W, Ra-02, OLED) |

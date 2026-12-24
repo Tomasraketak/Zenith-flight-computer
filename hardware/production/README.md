@@ -10,13 +10,18 @@ bílá maska, černý potisk, HASL).
 | `Zenith_2026-12-24_PickAndPlace.xlsx` | souřadnice a natočení součástek | osazení |
 | `Zenith_2026-12-24_Netlist.enet` | netlist, 176 součástek | kontrola proti firmwaru |
 | `Zenith_2026-12-24_EasyEDA-Pro.epro2` | schéma + PCB | úpravy v EasyEDA Pro |
-| `Zenith_2026-12-24_3D.step.zip` | 3D model (rozbalený 58 MB) | mechanika, CAD |
+| `Zenith_2026-12-24_3D.step.zip` | 3D model včetně modulů (rozbalený 55 MB) | mechanika, CAD |
 
 ![Horní strana](../../docs/img/zenith_top.jpg)
 ![Spodní strana](../../docs/img/zenith_bottom.jpg)
 
 Rendery vznikly ze STEP modelu a z Gerberů (měď, maska, potisk).
-Pico 2 (`M`) a XIAO (`POS`) ve STEP exportu nejsou, proto jsou vidět jen jejich pady.
+Pico 2 W (`M`) a XIAO RP2350 (`POS`) v exportu z EasyEDA chyběly a do STEP modelu jsou doplněné:
+Pico podle výkresu v datasheetu s díly z oficiálního modelu Pico 2 (licence MIT, text je v zipu),
+XIAO podle rozměrů 21 × 17,8 mm a fotky výrobce. Výšky krytů a drobné součástky na modulech jsou přibližné.
+
+Osazuje se **Raspberry Pi Pico 2 W** (v BOM je Pico 2, vývody má stejné). Firmware Wi-Fi nepoužívá,
+v Arduino IDE proto zůstává deska *Raspberry Pi Pico 2* (`rpipico2`).
 
 ## Co bylo zkontrolováno proti firmwaru
 

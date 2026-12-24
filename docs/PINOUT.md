@@ -24,7 +24,7 @@ Deska má **dva mikrokontroléry**:
 
 | MCU | modul | role | firmware |
 |---|---|---|---|
-| **Master** (M) | Raspberry Pi Pico 2 (RP2350) | stavový automat mise, pyro, pogo UART s rampou, LoRa, flash log, PCA9685/INA226/ADS1115, USB diagnostika | `firmware/Zenith_Master/Zenith_Master.ino` (board `rpipico2`) |
+| **Master** (M) | Raspberry Pi Pico 2 W (RP2350, Wi-Fi nevyužitá) | stavový automat mise, pyro, pogo UART s rampou, LoRa, flash log, PCA9685/INA226/ADS1115, USB diagnostika | `firmware/Zenith_Master/Zenith_Master.ino` (board `rpipico2`) |
 | **Position** (POS) | Seeed XIAO RP2350 | IMU ×2, barometr, magnetometr, GPS, navigační filtr | `firmware/Zenith_Position/Zenith_Position.ino` (board `seeed_xiao_rp2350`) |
 
 ---

@@ -1,6 +1,7 @@
 # Zenith — výrobní soubory (export 2026-12-24)
 
-Finální produkční verze desky, export z EasyEDA Pro (deska `PCB1_1`, 4 vrstvy, 55 × 100 mm).
+Finální produkční verze desky, export z EasyEDA Pro (deska `PCB1_1`, 4 vrstvy, 55 × 100 mm,
+bílá maska, černý potisk, HASL).
 
 | Soubor | Obsah | K čemu |
 |---|---|---|
@@ -14,7 +15,7 @@ Finální produkční verze desky, export z EasyEDA Pro (deska `PCB1_1`, 4 vrstv
 ![Horní strana](../../docs/img/zenith_top.jpg)
 ![Spodní strana](../../docs/img/zenith_bottom.jpg)
 
-Rendery vznikly ze STEP modelu a z Gerberů (měď, maska, potisk). Barva masky je jen ilustrační.
+Rendery vznikly ze STEP modelu a z Gerberů (měď, maska, potisk).
 Pico 2 (`M`) a XIAO (`POS`) ve STEP exportu nejsou, proto jsou vidět jen jejich pady.
 
 ## Co bylo zkontrolováno proti firmwaru

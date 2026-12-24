@@ -1,0 +1,68 @@
+# Compiles every sketch with arduino-cli and the arduino-pico core - the same
+# toolchain and .ino preprocessing as the Arduino IDE - so a sketch that
+# would not build in the IDE fails here, on the push, not on the bench.
+# Locally: tools/arduino_build.sh (see its header).
+#
+# Zenith_Position needs Voltino_TriSense_V2 from the PRIVATE repository
+# Tomasraketak/VoltinoTrisenseV2. Give the workflow a read token for it as the
+# repository secret TRISENSE_V2_TOKEN (fine-grained token, Contents: read-only,
+# on that one repository). Without the secret Master and Ground_Station are
+# still compiled and the run shows a warning that Position was skipped.
+name: Arduino build
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Voltino_TriSense_V2 checkout (private, latest main)
+        id: trisense
+        env:
+          TOKEN: ${{ secrets.TRISENSE_V2_TOKEN }}
+        run: |
+          if [ -n "$TOKEN" ]; then
+            git clone -q --depth 1 "https://x-access-token:${TOKEN}@github.com/Tomasraketak/VoltinoTrisenseV2" \
+              "$RUNNER_TEMP/VoltinoTrisenseV2"
+            echo "have=1" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::secret TRISENSE_V2_TOKEN is not set - Zenith_Position (needs the private VoltinoTrisenseV2) is NOT compiled"
+            echo "have=0" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: arduino/setup-arduino-cli@v2
+
+      - name: Cache the arduino-pico core
+        uses: actions/cache@v4
+        with:
+          path: ~/.arduino15
+          key: arduino-pico-${{ runner.os }}-v1
+
+      - name: Core and Library Manager libraries
+        run: |
+          arduino-cli config init --overwrite
+          arduino-cli config add board_manager.additional_urls \
+            https://github.com/earlephilhower/arduino-pico/releases/download/global/package_rp2040_index.json
+          arduino-cli core update-index
+          arduino-cli core install rp2040:rp2040
+          arduino-cli lib install "LoRa" "Adafruit NeoPixel" "Adafruit SSD1306" "Adafruit GFX Library"
+
+      - name: Compile all sketches
+        run: |
+          if [ "${{ steps.trisense.outputs.have }}" = 1 ]; then
+            TRISENSE_V2="$RUNNER_TEMP/VoltinoTrisenseV2" tools/arduino_build.sh
+          else
+            tools/arduino_build.sh Zenith_Master Ground_Station
+          fi
+
+  host-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: make -C test (protocol, flight simulation, header copies)
+        run: make -C test

@@ -246,7 +246,9 @@ static void handle_cmd(const zl_pos_cmd_t &c)
         if (s_nav.mode == ZN_MODE_PAD) {
             zn_padref(&s_nav);
             uint32_t b; memcpy(&b, &s_nav.p0, 4);
-            watchdog_hw->scratch[1] = b;   // remember for a reset in flight
+            watchdog_hw->scratch[1] = b;   // remember for a reset in flight:
+            memcpy(&b, &s_nav.t0_k, 4);    // pad pressure and temperature
+            watchdog_hw->scratch[2] = b;
             watchdog_hw->scratch[0] = SCR_MAGIC;
         }
         break;
@@ -296,7 +298,7 @@ static void link_poll(uint32_t now)
  * alone (3V3_NAV comes only with the battery or the rampa), or an IMU has
  * stopped. Starting them again takes longer than the watchdog allows, so once
  * the barometer answers the MCU restarts itself, at most 5 times in a row
- * (scratch[2]; a good second clears it). Never in countdown or in flight.
+ * (scratch[3]; a good second clears it). Never in countdown or in flight.
  */
 static void sensor_recovery(uint32_t now)
 {
@@ -304,7 +306,7 @@ static void sensor_recovery(uint32_t now)
     if (s_imu_ok && !s_imu_stalled) {
         t_bad = 0;
         if (!t_good) t_good = now ? now : 1;
-        if (now - t_good > 1000u) watchdog_hw->scratch[2] = 0;
+        if (now - t_good > 1000u) watchdog_hw->scratch[3] = 0;
         return;
     }
     t_good = 0;
@@ -314,10 +316,10 @@ static void sensor_recovery(uint32_t now)
                         (!fresh || s_mst.state == ZS_BOOT || s_mst.state == ZS_IDLE || s_mst.state == ZS_ABORT || s_mst.state == ZS_DIAG);
     if (!ground || now - t_bad < 2000u || (int32_t)(now - next) < 0) return;
     next = now + 1000;
-    if (watchdog_hw->scratch[2] >= 5u) return;
+    if (watchdog_hw->scratch[3] >= 5u) return;
     Wire1.beginTransmission(BMP580_PRIMARY_I2C_ADDR);
     if (Wire1.endTransmission() != 0) return;             // still no 3V3_NAV
-    watchdog_hw->scratch[2] = watchdog_hw->scratch[2] + 1u;
+    watchdog_hw->scratch[3] = watchdog_hw->scratch[3] + 1u;
     watchdog_enable(1, true);
     while (1) {}
 }
@@ -389,9 +391,12 @@ void setup()
     // Reset in flight? (watchdog reboot + Master's sync line high)
     delay(20);
     if (digitalRead(PIN_XIAO_SYNC) == HIGH) {
-        float p0 = 0;
-        if (watchdog_hw->scratch[0] == SCR_MAGIC) { uint32_t b = watchdog_hw->scratch[1]; memcpy(&p0, &b, 4); }
-        zn_start_in_flight(&s_nav, p0, 10.0f);
+        float p0 = 0, t0_k = 0;
+        if (watchdog_hw->scratch[0] == SCR_MAGIC) {
+            uint32_t b = watchdog_hw->scratch[1]; memcpy(&p0, &b, 4);
+            b = watchdog_hw->scratch[2];          memcpy(&t0_k, &b, 4);
+        }
+        zn_start_in_flight(&s_nav, p0, t0_k, 10.0f);
     }
 
     s_core0_ready = true;

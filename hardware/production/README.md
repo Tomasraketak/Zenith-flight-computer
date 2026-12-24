@@ -15,6 +15,8 @@ bílá maska, černý potisk, HASL).
 ![Horní strana](../../docs/img/zenith_top.jpg)
 ![Spodní strana](../../docs/img/zenith_bottom.jpg)
 
+Další pohledy: [galerie renderů](../../docs/RENDERY.md).
+
 Rendery vznikly ze STEP modelu a z Gerberů (měď, maska, potisk).
 Pico 2 W (`M`) a XIAO RP2350 (`POS`) v exportu z EasyEDA chyběly a do STEP modelu jsou doplněné:
 Pico podle výkresu v datasheetu s díly z oficiálního modelu Pico 2 (licence MIT, text je v zipu),

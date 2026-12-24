@@ -2,6 +2,8 @@
 
 ![Zenith – produkční deska](docs/img/zenith_render.jpg)
 
+Další pohledy a detaily: [galerie renderů](docs/RENDERY.md)
+
 Firmware a software pro raketu s letovým počítačem **Zenith** (Pico 2 + XIAO RP2350): navigace přes
 GPS + barometr + 2× IMU + magnetometr odolná vůči výpadku GPS nad 4 g a nespolehlivému
 barometru v transsonické oblasti, vypuštění padáků (drogue v apogeu, main v nastavitelné
